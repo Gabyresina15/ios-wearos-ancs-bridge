@@ -132,7 +132,7 @@ struct NotificationsSettingsView: View {
         }
         .searchable(text: $searchText, prompt: "Buscar aplicación...")
         .scrollContentBackground(.hidden)
-        .background(WatchTheme.bgObsidian)
+        .background(ChronographBackdrop())
         .navigationTitle("Notificaciones")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -228,7 +228,7 @@ struct SoundsAndHapticsSettingsView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(WatchTheme.bgObsidian)
+        .background(ChronographBackdrop())
         .navigationTitle("Sonido y Háptica")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -250,7 +250,7 @@ struct TilesAndDisplaySettingsView: View {
             }
             .padding(16)
         }
-        .background(WatchTheme.bgObsidian)
+        .background(ChronographBackdrop())
         .navigationTitle("Tarjetas y Pantalla")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -263,58 +263,92 @@ struct TilesAndDisplaySettingsView: View {
 
             ZStack {
                 Circle()
-                    .fill(Color.black)
-                    .frame(width: 210, height: 210)
-                    .overlay(
-                        Circle().stroke(WatchTheme.accentEmerald.opacity(0.45), lineWidth: 2)
+                    .fill(
+                        LinearGradient(
+                            colors: [Color(red: 0.14, green: 0.155, blue: 0.19), Color(red: 0.055, green: 0.06, blue: 0.08)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
                     )
+                    .frame(width: 214, height: 214)
+                    .overlay(Circle().stroke(WatchTheme.glassRimGradient, lineWidth: 1.5))
+
+                Circle()
+                    .stroke(WatchTheme.titaniumRing, lineWidth: 6)
+                    .frame(width: 196, height: 196)
+
+                Circle()
+                    .trim(from: 0.54, to: 0.67)
+                    .stroke(WatchTheme.accentCyan, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+                    .frame(width: 196, height: 196)
+
+                Circle()
+                    .trim(from: 0.80, to: 0.93)
+                    .stroke(WatchTheme.accentEmerald, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+                    .frame(width: 196, height: 196)
+
+                Circle()
+                    .trim(from: 0.19, to: 0.31)
+                    .stroke(WatchTheme.accentTeal, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+                    .frame(width: 196, height: 196)
+
+                Circle()
+                    .fill(Color.black)
+                    .frame(width: 174, height: 174)
 
                 VStack(spacing: 6) {
                     Text(UIDevice.current.name)
                         .font(.caption.bold())
-                        .foregroundStyle(.white)
+                        .foregroundStyle(WatchTheme.brushedSilverGradient)
                         .lineLimit(1)
                     let batText = UIDevice.current.batteryLevel >= 0
                         ? "\(Int((UIDevice.current.batteryLevel * 100).rounded()))%"
                         : "--%"
-                    Text("\(ble.linkState.title) • 🔋 \(batText)")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(WatchTheme.accentEmerald)
+                    HStack(spacing: 4) {
+                        RadarHaloNode(isConnected: ble.isConnected, size: 9)
+                        Text("\(ble.linkState.title) • \(batText)")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(WatchTheme.accentEmerald)
+                    }
 
-                    Text("👟 \(ble.telemetry.steps) pasos • ❤️ \(ble.telemetry.hr > 0 ? "\(ble.telemetry.hr) BPM" : "--")")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(WatchTheme.accentCyan)
-                        .padding(.top, 4)
+                    HStack(spacing: 6) {
+                        Image(systemName: "figure.walk")
+                        Text("\(ble.telemetry.steps)")
+                        Image(systemName: "heart.fill")
+                            .foregroundStyle(WatchTheme.accentCoral)
+                        Text(ble.telemetry.hr > 0 ? "\(ble.telemetry.hr) BPM" : "--")
+                    }
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(WatchTheme.accentCyan)
+                    .padding(.top, 4)
 
                     Text(tileBottomPreviewText)
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(WatchTheme.accentAmber)
+                        .foregroundStyle(WatchTheme.accentTeal)
                         .multilineTextAlignment(.center)
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, 18)
                 }
             }
         }
         .frame(maxWidth: .infinity)
         .padding(16)
-        .background(WatchTheme.cardSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 24))
-        .overlay(RoundedRectangle(cornerRadius: 24).stroke(WatchTheme.cardStroke, lineWidth: 1))
+        .chronographCard(cornerRadius: 24)
     }
 
     private var tileBottomPreviewText: String {
         switch ble.watchSettings.tileMetric {
         case .health:
             if let wt = health.bodyComposition.weightKg {
-                return String(format: "⚖️ %.1f kg", wt)
+                return String(format: "%.1f kg • Apple Health", wt)
             }
-            return "🔔 \(ble.notificationMode.title)"
+            return "Modo: \(ble.notificationMode.title)"
         case .activity:
             let goal = max(1000, ble.watchSettings.dailyStepGoal)
             let pct = min(999, (ble.telemetry.steps * 100) / goal)
             let kcal = Int(Double(ble.telemetry.steps) * 0.042)
-            return "🎯 \(pct)% meta • 🔥 \(kcal) kcal"
+            return "\(pct)% meta • \(kcal) kcal"
         case .agenda:
-            return "📅 Próximo evento del iPhone"
+            return "Próximo evento del iPhone"
         }
     }
 
@@ -354,9 +388,7 @@ struct TilesAndDisplaySettingsView: View {
             }
         }
         .padding(16)
-        .background(WatchTheme.cardSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 24))
-        .overlay(RoundedRectangle(cornerRadius: 24).stroke(WatchTheme.cardStroke, lineWidth: 1))
+        .chronographCard(cornerRadius: 24)
     }
 
     private var flashlightControlCard: some View {
@@ -392,9 +424,7 @@ struct TilesAndDisplaySettingsView: View {
             }
         }
         .padding(16)
-        .background(WatchTheme.cardSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 24))
-        .overlay(RoundedRectangle(cornerRadius: 24).stroke(WatchTheme.cardStroke, lineWidth: 1))
+        .chronographCard(cornerRadius: 24)
     }
 
     private var watchScreensMapCard: some View {
@@ -411,9 +441,7 @@ struct TilesAndDisplaySettingsView: View {
             }
         }
         .padding(16)
-        .background(WatchTheme.cardSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 24))
-        .overlay(RoundedRectangle(cornerRadius: 24).stroke(WatchTheme.cardStroke, lineWidth: 1))
+        .chronographCard(cornerRadius: 24)
     }
 
     private func screenChip(index: String, title: String, color: Color) -> some View {
@@ -516,7 +544,7 @@ struct ConnectivityAndCareSettingsView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(WatchTheme.bgObsidian)
+        .background(ChronographBackdrop())
         .navigationTitle("Conexión y Batería")
         .navigationBarTitleDisplayMode(.inline)
     }

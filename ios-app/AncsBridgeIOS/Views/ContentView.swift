@@ -18,7 +18,7 @@ struct ContentView: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            WatchTheme.bgObsidian.ignoresSafeArea()
+            ChronographBackdrop()
 
             TabView(selection: $selectedTab) {
                 myWatchTab
@@ -121,7 +121,7 @@ struct ContentView: View {
                 .padding(.top, 10)
                 .padding(.bottom, 32)
             }
-            .background(WatchTheme.bgObsidian)
+            .background(ChronographBackdrop())
             .navigationTitle("Watch Bridge")
             .navigationBarTitleDisplayMode(.inline)
         }
@@ -191,12 +191,7 @@ struct ContentView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
-            .background(WatchTheme.cardSurface)
-            .clipShape(RoundedRectangle(cornerRadius: 24))
-            .overlay(
-                RoundedRectangle(cornerRadius: 24)
-                    .stroke(WatchTheme.cardStroke, lineWidth: 1)
-            )
+            .chronographCard(cornerRadius: 24)
         }
     }
 
@@ -205,14 +200,34 @@ struct ContentView: View {
     private var mediaRemoteCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label("Control Multimedia (AMS)", systemImage: "music.quarternote.3")
-                    .font(.caption.bold())
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    ZStack {
+                        Circle()
+                            .stroke(WatchTheme.titaniumRing, lineWidth: 2)
+                            .frame(width: 22, height: 22)
+                        Circle()
+                            .trim(from: 0.1, to: 0.72)
+                            .stroke(
+                                ble.telemetry.isMediaIdle ? WatchTheme.accentCyan : WatchTheme.accentEmerald,
+                                style: StrokeStyle(lineWidth: 2, lineCap: .round)
+                            )
+                            .frame(width: 22, height: 22)
+                        Image(systemName: "music.note")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.white)
+                    }
+                    Text("Control Multimedia")
+                        .font(.caption.bold())
+                        .foregroundStyle(.secondary)
+                }
                 Spacer()
                 if let vol = ble.telemetry.mVol {
-                    Text("🔊 \(vol)%")
-                        .font(.caption2.bold())
-                        .foregroundStyle(WatchTheme.accentCyan)
+                    HStack(spacing: 4) {
+                        Image(systemName: "speaker.wave.2.fill")
+                        Text("\(vol)%")
+                    }
+                    .font(.caption2.bold())
+                    .foregroundStyle(WatchTheme.accentCyan)
                 } else {
                     Text(ble.watchName)
                         .font(.caption2)
@@ -224,7 +239,7 @@ struct ContentView: View {
                 if ble.telemetry.isMediaIdle {
                     Text("Nada sonando en este iPhone")
                         .font(.subheadline.bold())
-                        .foregroundStyle(.white)
+                        .foregroundStyle(WatchTheme.brushedSilverGradient)
                     if !ble.telemetry.mTitle.isEmpty || !ble.telemetry.mArtist.isEmpty {
                         Text([ble.telemetry.mTitle, ble.telemetry.mArtist].filter { !$0.isEmpty }.joined(separator: " · "))
                             .font(.caption)
@@ -234,7 +249,7 @@ struct ContentView: View {
                 } else {
                     Text(ble.telemetry.mTitle.isEmpty ? "Reproduciendo" : ble.telemetry.mTitle)
                         .font(.subheadline.bold())
-                        .foregroundStyle(.white)
+                        .foregroundStyle(WatchTheme.brushedSilverGradient)
                         .lineLimit(1)
                     Text(ble.telemetry.mArtist)
                         .font(.caption)
@@ -247,6 +262,7 @@ struct ContentView: View {
                 mediaButton(icon: "speaker.minus.fill", action: "VOLUME_DOWN")
                 mediaButton(icon: "backward.fill", action: "PREVIOUS_TRACK")
                 Button {
+                    ChronoHaptics.tap()
                     ble.sendMediaCommand(ble.telemetry.isMediaIdle ? "PLAY" : "PAUSE")
                 } label: {
                     if ble.telemetry.isMediaIdle {
@@ -255,20 +271,20 @@ struct ContentView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
                             .background(
-                                LinearGradient(colors: [WatchTheme.accentEmerald, WatchTheme.accentCyan], startPoint: .leading, endPoint: .trailing)
+                                LinearGradient(colors: [WatchTheme.accentCyan, WatchTheme.accentEmerald], startPoint: .leading, endPoint: .trailing)
                             )
                             .foregroundStyle(.black)
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     } else {
                         Image(systemName: "pause.fill")
                             .font(.body.bold())
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
                             .background(
-                                LinearGradient(colors: [WatchTheme.accentEmerald, WatchTheme.accentCyan], startPoint: .leading, endPoint: .trailing)
+                                LinearGradient(colors: [WatchTheme.accentCyan, WatchTheme.accentEmerald], startPoint: .leading, endPoint: .trailing)
                             )
                             .foregroundStyle(.black)
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
                 }
                 mediaButton(icon: "forward.fill", action: "NEXT_TRACK")
@@ -276,16 +292,12 @@ struct ContentView: View {
             }
         }
         .padding(16)
-        .background(WatchTheme.cardSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 24))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24)
-                .stroke(WatchTheme.cardStroke, lineWidth: 1)
-        )
+        .chronographCard(cornerRadius: 24)
     }
 
     private func mediaButton(icon: String, action: String) -> some View {
         Button {
+            ChronoHaptics.tap()
             ble.sendMediaCommand(action)
         } label: {
             Image(systemName: icon)
@@ -294,7 +306,11 @@ struct ContentView: View {
                 .padding(.vertical, 12)
                 .background(WatchTheme.cardElevated)
                 .foregroundStyle(.white)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(WatchTheme.cardStroke, lineWidth: 1)
+                )
         }
     }
 
@@ -313,7 +329,7 @@ struct ContentView: View {
                 .padding(.top, 10)
                 .padding(.bottom, 32)
             }
-            .background(WatchTheme.bgObsidian)
+            .background(ChronographBackdrop())
             .navigationTitle("Fitness & Health")
             .navigationBarTitleDisplayMode(.inline)
         }
@@ -414,12 +430,7 @@ struct ContentView: View {
             }
         }
         .padding(18)
-        .background(WatchTheme.cardSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 26))
-        .overlay(
-            RoundedRectangle(cornerRadius: 26)
-                .stroke(WatchTheme.cardStroke, lineWidth: 1)
-        )
+        .chronographCard(cornerRadius: 26)
     }
 
     private func ringStatRow(icon: String, title: String, value: String, tint: Color) -> some View {
@@ -517,12 +528,7 @@ struct ContentView: View {
             }
         }
         .padding(18)
-        .background(WatchTheme.cardSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 26))
-        .overlay(
-            RoundedRectangle(cornerRadius: 26)
-                .stroke(WatchTheme.accentCyan.opacity(0.3), lineWidth: 1)
-        )
+        .chronographCard(cornerRadius: 26, highlight: WatchTheme.accentCyan)
     }
 
     private func metricTile(title: String, value: String, unit: String, tint: Color) -> some View {
@@ -713,7 +719,7 @@ struct ContentView: View {
                             .padding(.horizontal, 40)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(WatchTheme.bgObsidian)
+                    .background(ChronographBackdrop())
                 } else {
                     List {
                         ForEach(filteredInbox) { item in
@@ -741,7 +747,7 @@ struct ContentView: View {
                         }
                     }
                     .scrollContentBackground(.hidden)
-                    .background(WatchTheme.bgObsidian)
+                    .background(ChronographBackdrop())
                 }
             }
             .searchable(text: $inboxSearchText, prompt: "Buscar mensajes...")

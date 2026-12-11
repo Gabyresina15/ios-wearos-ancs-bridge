@@ -25,17 +25,23 @@ jobs:
           java-version: '17'
           cache: 'gradle'
 
-      - name: Run Unit Tests, Lint & Build Wear OS Debug APK
+      - name: Run Unit Tests, Lint & Build Wear OS Debug + Release APKs
         working-directory: ./watch-app
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon
+          ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease --no-daemon
 
-      - name: Upload Wear OS APK Artifact
+      - name: Upload Wear OS Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: watch-app-debug-apk
           path: watch-app/build/outputs/apk/debug/watch-app-debug.apk
+
+      - name: Upload Wear OS Release Fast APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: watch-app-release-fast-apk
+          path: watch-app/build/outputs/apk/release/watch-app-release.apk
 
   # ---------------------------------------------------------------------------
   # 2. Compilar IPA Nativo de iOS (ios-app) para Sideloadly / AltStore

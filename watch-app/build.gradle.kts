@@ -11,8 +11,15 @@ android {
         applicationId = "com.ancsbridge.watch"
         minSdk = 33
         targetSdk = 34
-        versionCode = 5
-        versionName = "3.3.0"
+        versionCode = 6
+        versionName = "3.4.0"
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
 
     buildFeatures {

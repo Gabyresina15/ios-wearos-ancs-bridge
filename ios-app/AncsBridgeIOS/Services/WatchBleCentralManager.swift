@@ -51,11 +51,19 @@ final class WatchBleCentralManager: NSObject, ObservableObject {
     private var retryTask: Task<Void, Never>?
     private var nameScanTask: Task<Void, Never>?
     private var ringWatchTimeoutTask: Task<Void, Never>?
+    private var calendarFetchTask: Task<Void, Never>?
     private var serviceRetryCount = 0
     private var lastContextSent: Date = .distantPast
+    private var lastCalendarFetch: Date = .distantPast
+    private var cachedNextCalendarEvent: String?
 
     private let defaults = UserDefaults.standard
     private let eventStore = EKEventStore()
+    private static let calendarTimeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        return f
+    }()
 
     private enum Keys {
         static let blocked = "bridge_blocked_bundles"
@@ -107,6 +115,13 @@ final class WatchBleCentralManager: NSObject, ObservableObject {
             forName: UIDevice.batteryStateDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
             Task { @MainActor in self?.sendPhoneContext() }
+        }
+        NotificationCenter.default.addObserver(
+            forName: .EKEventStoreChanged, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.refreshCalendarCacheInBackground(force: true)
+            }
         }
     }
 
@@ -323,7 +338,8 @@ final class WatchBleCentralManager: NSObject, ObservableObject {
         if level >= 0 {
             payload["bat"] = Int((level * 100).rounded())
         }
-        if let next = nextCalendarEventSummary() {
+        refreshCalendarCacheInBackground(force: false)
+        if let next = cachedNextCalendarEvent {
             payload["nextEvent"] = String(next.prefix(40))
         }
         let comp = HealthKitSyncManager.shared.bodyComposition
@@ -567,24 +583,51 @@ final class WatchBleCentralManager: NSObject, ObservableObject {
         }
     }
 
-    private func nextCalendarEventSummary() -> String? {
+    private func refreshCalendarCacheInBackground(force: Bool) {
         let status = EKEventStore.authorizationStatus(for: .event)
-        guard status == .fullAccess else { return nil }
+        guard status == .fullAccess else {
+            cachedNextCalendarEvent = nil
+            return
+        }
         let now = Date()
-        let predicate = eventStore.predicateForEvents(withStart: now, end: now.addingTimeInterval(12 * 3600), calendars: nil)
-        guard let next = eventStore.events(matching: predicate)
-            .filter({ !$0.isAllDay })
-            .sorted(by: { $0.startDate < $1.startDate })
-            .first else { return nil }
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm"
-        return "\(f.string(from: next.startDate)) \(next.title ?? "")"
+        if !force && now.timeIntervalSince(lastCalendarFetch) < 300 {
+            return
+        }
+        if calendarFetchTask != nil { return }
+        lastCalendarFetch = now
+        calendarFetchTask = Task.detached(priority: .utility) { [weak self] in
+            let store = EKEventStore()
+            let predicate = store.predicateForEvents(
+                withStart: now,
+                end: now.addingTimeInterval(12 * 3600),
+                calendars: nil
+            )
+            let nextEvent = store.events(matching: predicate)
+                .filter { !$0.isAllDay }
+                .sorted { $0.startDate < $1.startDate }
+                .first
+            let rawSummary: (Date, String)? = nextEvent.map { ($0.startDate, $0.title ?? "") }
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.calendarFetchTask = nil
+                if let (startDate, title) = rawSummary {
+                    self.cachedNextCalendarEvent = "\(Self.calendarTimeFormatter.string(from: startDate)) \(title)"
+                } else {
+                    self.cachedNextCalendarEvent = nil
+                }
+            }
+        }
     }
 
     func requestCalendarAccess() {
         guard EKEventStore.authorizationStatus(for: .event) == .notDetermined else { return }
-        eventStore.requestFullAccessToEvents { [weak self] _, _ in
-            Task { @MainActor in self?.sendPhoneContext() }
+        eventStore.requestFullAccessToEvents { [weak self] granted, _ in
+            Task { @MainActor in
+                if granted {
+                    self?.refreshCalendarCacheInBackground(force: true)
+                }
+                self?.sendPhoneContext()
+            }
         }
     }
 
@@ -598,10 +641,17 @@ final class WatchBleCentralManager: NSObject, ObservableObject {
         if linkState != .ready {
             onLinkReady()
         }
-        telemetry = decoded
-        notificationMode = decoded.resolvedNotificationMode
+        if telemetry != decoded {
+            telemetry = decoded
+        }
+        let resolvedMode = decoded.resolvedNotificationMode
+        if notificationMode != resolvedMode {
+            notificationMode = resolvedMode
+        }
         lastTelemetryDate = Date()
-        isSyncing = false
+        if isSyncing {
+            isSyncing = false
+        }
         if !decoded.model.isEmpty {
             updateWatchName(decoded.model)
         }
@@ -683,7 +733,9 @@ final class WatchBleCentralManager: NSObject, ObservableObject {
             } else if let driftNum = json["drift"] as? NSNumber {
                 cfg.clockDriftMs = driftNum.int64Value
             }
-            watchSettings = cfg
+            if watchSettings != cfg {
+                watchSettings = cfg
+            }
 
         case "PRIORITY_SYNC":
             if let bundles = json["bundles"] as? [String] {

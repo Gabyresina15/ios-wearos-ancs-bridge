@@ -95,7 +95,6 @@ extension View {
 struct RadarHaloNode: View {
     let isConnected: Bool
     var size: CGFloat = 14
-    @State private var pulse = false
 
     private var nodeColor: Color {
         isConnected ? WatchTheme.accentEmerald : WatchTheme.accentAmber
@@ -104,19 +103,12 @@ struct RadarHaloNode: View {
     var body: some View {
         ZStack {
             Circle()
-                .stroke(nodeColor.opacity(pulse ? 0.35 : 0.72), lineWidth: 1.2)
+                .stroke(nodeColor.opacity(0.45), lineWidth: 1.2)
                 .frame(width: size, height: size)
-                .scaleEffect(pulse ? 1.18 : 0.94)
 
             Circle()
                 .fill(nodeColor)
                 .frame(width: size * 0.48, height: size * 0.48)
-                .shadow(color: nodeColor.opacity(0.8), radius: 4)
-        }
-        .onAppear {
-            withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
-                pulse = true
-            }
         }
     }
 }
@@ -284,7 +276,6 @@ struct WatchBezelHeroCard: View {
                 .trim(from: 0.54, to: 0.67)
                 .stroke(WatchTheme.accentCyan, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
                 .frame(width: 122, height: 122)
-                .shadow(color: WatchTheme.accentCyan.opacity(0.65), radius: 5)
 
             // Arco 2 (Arriba Derecha): Esmeralda (proporcional a batería del reloj)
             Circle()
@@ -294,14 +285,12 @@ struct WatchBezelHeroCard: View {
                     style: StrokeStyle(lineWidth: 3.5, lineCap: .round)
                 )
                 .frame(width: 122, height: 122)
-                .shadow(color: (ble.isConnected ? WatchTheme.accentEmerald : WatchTheme.accentAmber).opacity(0.65), radius: 5)
 
             // Arco 3 (Inferior): Turquesa Aqua (progreso hacia meta diaria)
             Circle()
                 .trim(from: 0.19, to: 0.19 + (0.14 * stepFraction))
                 .stroke(WatchTheme.accentTeal, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
                 .frame(width: 122, height: 122)
-                .shadow(color: WatchTheme.accentTeal.opacity(0.55), radius: 4)
 
             // Anillo interior empotrado
             Circle()
@@ -337,6 +326,7 @@ struct WatchBezelHeroCard: View {
             }
         }
         .frame(width: 142, height: 138)
+        .drawingGroup()
     }
 
     private func statusPill(text: String, icon: String, tint: Color) -> some View {
@@ -567,6 +557,7 @@ struct ActivityRingsView: View {
                 .foregroundStyle(WatchTheme.brushedSilverGradient)
         }
         .frame(width: 124, height: 124)
+        .drawingGroup()
     }
 
     private func ringLayer(progress: Double, size: CGFloat, lineWidth: CGFloat, color: Color) -> some View {
@@ -579,7 +570,6 @@ struct ActivityRingsView: View {
                 .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .frame(width: size, height: size)
                 .rotationEffect(.degrees(-90))
-                .shadow(color: color.opacity(0.45), radius: 4)
         }
     }
 }

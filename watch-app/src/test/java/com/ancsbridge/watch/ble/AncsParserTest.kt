@@ -243,8 +243,7 @@ class AncsParserTest {
             NowPlayingState(),
             amsUpdate(entity = 2, attr = 2, "Titulo cortado", flags = 0x01)
         )
-        assertEquals("", state.title)
-        assertEquals("Titulo cortado", state.lastTitle)
+        assertEquals("Titulo cortado", state.title)
         assertTrue(state.isTruncated)
 
         val cmd = AmsEntityParser.buildEntityAttributeCommand(2, 2)
@@ -258,7 +257,7 @@ class AncsParserTest {
             attrId = 2,
             rawValue = "Título completo sin truncamiento desde EntityAttribute".toByteArray(StandardCharsets.UTF_8)
         )
-        assertEquals("Título completo sin truncamiento desde EntityAttribute", fullState.lastTitle)
+        assertEquals("Título completo sin truncamiento desde EntityAttribute", fullState.title)
         assertFalse(fullState.isTruncated)
     }
 
@@ -349,7 +348,7 @@ class AncsParserTest {
     }
 
     @Test
-    fun amsEntityParser_clearsLiveTrackWhenPlaybackGoesIdle() {
+    fun amsEntityParser_preservesTrackMetadataWhenPausedForSpotifyConnect() {
         var state = NowPlayingState()
         state = AmsEntityParser.applyEntityUpdate(state, amsUpdate(entity = 0, attr = 1, "1,1.0,8"))
         state = AmsEntityParser.applyEntityUpdate(state, amsUpdate(entity = 2, attr = 2, "Bohemian Rhapsody"))
@@ -357,13 +356,11 @@ class AncsParserTest {
         assertTrue(state.isPlaying)
         assertEquals("Bohemian Rhapsody", state.title)
 
+        // Cuando está en pausa o reproduciendo por Spotify Connect en la PC, mantiene el tema y artista visibles
         state = AmsEntityParser.applyEntityUpdate(state, amsUpdate(entity = 0, attr = 1, "0,0,8"))
-        assertTrue(state.isIdle)
         assertFalse(state.isPlaying)
-        assertEquals("", state.title)
-        assertEquals("", state.artist)
-        assertEquals("Bohemian Rhapsody", state.lastTitle)
-        assertEquals("Queen", state.lastArtist)
+        assertEquals("Bohemian Rhapsody", state.title)
+        assertEquals("Queen", state.artist)
     }
 
     @Test
@@ -371,8 +368,8 @@ class AncsParserTest {
         var state = NowPlayingState(playerName = "Spotify", title = "Song", artist = "Artist")
         state = AmsEntityParser.applyEntityUpdate(state, amsUpdate(entity = 0, attr = 0, ""))
         assertEquals("", state.playerName)
-        assertEquals("", state.title)
-        assertEquals("", state.lastTitle)
+        assertEquals("Sin reproducción", state.title)
+        assertEquals("Control multimedia", state.artist)
         assertTrue(state.isIdle)
     }
 

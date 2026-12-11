@@ -247,8 +247,8 @@ struct WatchTelemetryPayload: Decodable, Equatable {
     var hfp: Bool = false
     var hid: Bool = false
     var model: String = ""
-    var mTitle: String = ""
-    var mArtist: String = ""
+    var mTitle: String = "Sin reproducción"
+    var mArtist: String = "Control multimedia"
     var mPlay: Bool = false
     var mIdle: Bool = true
     var mVol: Int? = nil
@@ -271,8 +271,8 @@ struct WatchTelemetryPayload: Decodable, Equatable {
         hfp = (try? c.decodeIfPresent(Bool.self, forKey: .hfp)) ?? false
         hid = (try? c.decodeIfPresent(Bool.self, forKey: .hid)) ?? false
         model = (try? c.decodeIfPresent(String.self, forKey: .model)) ?? ""
-        mTitle = (try? c.decodeIfPresent(String.self, forKey: .mTitle)) ?? ""
-        mArtist = (try? c.decodeIfPresent(String.self, forKey: .mArtist)) ?? ""
+        mTitle = (try? c.decodeIfPresent(String.self, forKey: .mTitle)) ?? "Sin reproducción"
+        mArtist = (try? c.decodeIfPresent(String.self, forKey: .mArtist)) ?? "Control multimedia"
         mPlay = (try? c.decodeIfPresent(Bool.self, forKey: .mPlay)) ?? false
         mIdle = (try? c.decodeIfPresent(Bool.self, forKey: .mIdle)) ?? !mPlay
         mVol = try? c.decodeIfPresent(Int.self, forKey: .mVol)

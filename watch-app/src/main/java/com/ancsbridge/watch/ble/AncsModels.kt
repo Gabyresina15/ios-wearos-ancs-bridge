@@ -169,8 +169,8 @@ enum class AmsPlaybackState(val code: Int) {
 }
 
 data class NowPlayingState(
-    val title: String = "",
-    val artist: String = "",
+    val title: String = "Sin reproducción",
+    val artist: String = "Control multimedia",
     val album: String = "",
     val playerName: String = "",
     val volumePercent: Int? = null,
@@ -385,8 +385,8 @@ object AmsEntityParser {
                     if (textValue.isEmpty()) {
                         current.copy(
                             playerName = "",
-                            title = "",
-                            artist = "",
+                            title = "Sin reproducción",
+                            artist = "Control multimedia",
                             album = "",
                             lastTitle = "",
                             lastArtist = "",
@@ -412,46 +412,25 @@ object AmsEntityParser {
 
     private fun applyPlaybackInfo(current: NowPlayingState, raw: String): NowPlayingState {
         val info = parsePlaybackInfo(raw)
-        val wasPlaying = current.isPlaying
-        val updated = current.copy(
+        return current.copy(
             playbackState = info.state,
             playbackRate = info.rate,
             elapsedSeconds = info.elapsedSeconds
         )
-        return if (!info.state.isActivelyPlaying && (wasPlaying || updated.title.isNotEmpty() || updated.artist.isNotEmpty())) {
-            enterIdle(updated)
-        } else {
-            updated
-        }
-    }
-
-    private fun enterIdle(current: NowPlayingState): NowPlayingState {
-        val lastTitle = current.title.ifBlank { current.lastTitle }
-        val lastArtist = current.artist.ifBlank { current.lastArtist }
-        return current.copy(
-            title = "",
-            artist = "",
-            album = "",
-            lastTitle = lastTitle,
-            lastArtist = lastArtist
-        )
     }
 
     private fun applyTrackAttribute(current: NowPlayingState, attrId: Int, textValue: String): NowPlayingState {
-        return if (current.isPlaying) {
-            when (attrId) {
-                0 -> current.copy(artist = textValue, lastArtist = textValue.ifBlank { current.lastArtist })
-                1 -> current.copy(album = textValue)
-                2 -> current.copy(title = textValue, lastTitle = textValue.ifBlank { current.lastTitle })
-                else -> current
-            }
-        } else {
-            when (attrId) {
-                0 -> current.copy(lastArtist = textValue, artist = "")
-                1 -> current.copy(album = "")
-                2 -> current.copy(lastTitle = textValue, title = "")
-                else -> current
-            }
+        return when (attrId) {
+            0 -> current.copy(
+                artist = textValue.ifEmpty { "Control multimedia" },
+                lastArtist = textValue.ifBlank { current.lastArtist }
+            )
+            1 -> current.copy(album = textValue)
+            2 -> current.copy(
+                title = textValue.ifEmpty { "Sin reproducción" },
+                lastTitle = textValue.ifBlank { current.lastTitle }
+            )
+            else -> current
         }
     }
 }

@@ -87,8 +87,7 @@ fun rememberSmoothRotaryScrollHandler(
             runCatching {
                 target.scroll(MutatePriority.UserInput) {
                     var idleFrames = 0
-                    while (idleFrames < 8) {
-                        withFrameNanos { }
+                    while (idleFrames < 4) {
                         if (currentGetter() !== target) {
                             pendingPixels = 0f
                             break
@@ -97,11 +96,11 @@ fun rememberSmoothRotaryScrollHandler(
                             val extra = deltaChannel.tryReceive().getOrNull() ?: break
                             pendingPixels += extra
                         }
-                        if (abs(pendingPixels) >= 0.5f) {
-                            val step = if (abs(pendingPixels) < 2.5f) {
+                        if (abs(pendingPixels) >= 0.4f) {
+                            val step = if (abs(pendingPixels) < 4f) {
                                 pendingPixels
                             } else {
-                                pendingPixels * 0.52f
+                                pendingPixels * 0.72f
                             }
                             val consumed = scrollBy(step)
                             pendingPixels -= step
@@ -113,6 +112,7 @@ fun rememberSmoothRotaryScrollHandler(
                             pendingPixels = 0f
                             idleFrames++
                         }
+                        withFrameNanos { }
                     }
                 }
             }.onFailure {
@@ -124,7 +124,7 @@ fun rememberSmoothRotaryScrollHandler(
     return remember {
         { pixels: Float ->
             if (pixels != 0f) {
-                deltaChannel.trySend(pixels * 1.15f)
+                deltaChannel.trySend(pixels * 1.32f)
             }
         }
     }

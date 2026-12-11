@@ -178,8 +178,10 @@ object BridgeProtocol {
             if (isHfpConnected) put("hfp", true)
             put("model", watchModelName.take(21))
             if (nowPlaying != null) {
-                val title = (if (nowPlaying.isIdle) nowPlaying.lastTitle else nowPlaying.title).take(maxTitleChars)
-                val artist = (if (nowPlaying.isIdle) nowPlaying.lastArtist else nowPlaying.artist).take(maxArtistChars)
+                val rawTitle = nowPlaying.title.takeIf { it.isNotBlank() && it != "Sin reproducción" }.orEmpty()
+                val rawArtist = nowPlaying.artist.takeIf { it.isNotBlank() && it != "Control multimedia" }.orEmpty()
+                val title = rawTitle.take(maxTitleChars)
+                val artist = rawArtist.take(maxArtistChars)
                 if (title.isNotBlank()) put("mTitle", title)
                 if (artist.isNotBlank()) put("mArtist", artist)
                 if (nowPlaying.isPlaying) put("mPlay", true)

@@ -208,7 +208,7 @@ struct ContentView: View {
                         Circle()
                             .trim(from: 0.1, to: 0.72)
                             .stroke(
-                                ble.telemetry.isMediaIdle ? WatchTheme.accentCyan : WatchTheme.accentEmerald,
+                                ble.telemetry.mPlay ? WatchTheme.accentEmerald : WatchTheme.accentCyan,
                                 style: StrokeStyle(lineWidth: 2, lineCap: .round)
                             )
                             .frame(width: 22, height: 22)
@@ -236,26 +236,14 @@ struct ContentView: View {
             }
 
             VStack(alignment: .leading, spacing: 2) {
-                if ble.telemetry.isMediaIdle {
-                    Text("Nada sonando en este iPhone")
-                        .font(.subheadline.bold())
-                        .foregroundStyle(WatchTheme.brushedSilverGradient)
-                    if !ble.telemetry.mTitle.isEmpty || !ble.telemetry.mArtist.isEmpty {
-                        Text([ble.telemetry.mTitle, ble.telemetry.mArtist].filter { !$0.isEmpty }.joined(separator: " · "))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                } else {
-                    Text(ble.telemetry.mTitle.isEmpty ? "Reproduciendo" : ble.telemetry.mTitle)
-                        .font(.subheadline.bold())
-                        .foregroundStyle(WatchTheme.brushedSilverGradient)
-                        .lineLimit(1)
-                    Text(ble.telemetry.mArtist)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
+                Text(ble.telemetry.mTitle.isEmpty ? "Sin reproducción" : ble.telemetry.mTitle)
+                    .font(.subheadline.bold())
+                    .foregroundStyle(WatchTheme.brushedSilverGradient)
+                    .lineLimit(1)
+                Text(ble.telemetry.mArtist.isEmpty ? "Control multimedia" : ble.telemetry.mArtist)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
 
             HStack(spacing: 10) {
@@ -263,29 +251,17 @@ struct ContentView: View {
                 mediaButton(icon: "backward.fill", action: "PREVIOUS_TRACK")
                 Button {
                     ChronoHaptics.tap()
-                    ble.sendMediaCommand(ble.telemetry.isMediaIdle ? "PLAY" : "PAUSE")
+                    ble.sendMediaCommand("TOGGLE_PLAY_PAUSE")
                 } label: {
-                    if ble.telemetry.isMediaIdle {
-                        Text("Reproducir en el iPhone")
-                            .font(.caption.bold())
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(
-                                LinearGradient(colors: [WatchTheme.accentCyan, WatchTheme.accentEmerald], startPoint: .leading, endPoint: .trailing)
-                            )
-                            .foregroundStyle(.black)
-                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    } else {
-                        Image(systemName: "pause.fill")
-                            .font(.body.bold())
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(
-                                LinearGradient(colors: [WatchTheme.accentCyan, WatchTheme.accentEmerald], startPoint: .leading, endPoint: .trailing)
-                            )
-                            .foregroundStyle(.black)
-                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    }
+                    Image(systemName: ble.telemetry.mPlay ? "pause.fill" : "play.fill")
+                        .font(.body.bold())
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(
+                            LinearGradient(colors: [WatchTheme.accentCyan, WatchTheme.accentEmerald], startPoint: .leading, endPoint: .trailing)
+                        )
+                        .foregroundStyle(.black)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 mediaButton(icon: "forward.fill", action: "NEXT_TRACK")
                 mediaButton(icon: "speaker.plus.fill", action: "VOLUME_UP")

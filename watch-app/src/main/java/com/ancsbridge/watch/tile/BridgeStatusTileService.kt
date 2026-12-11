@@ -1,6 +1,7 @@
 package com.ancsbridge.watch.tile
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.wear.protolayout.ActionBuilders
 import androidx.wear.protolayout.ColorBuilders.argb
 import androidx.wear.protolayout.DimensionBuilders.dp
@@ -18,6 +19,7 @@ import com.ancsbridge.watch.ui.MainActivity
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import java.util.Locale
+import java.util.concurrent.Executors
 
 class BridgeStatusTileService : TileService() {
 
@@ -25,10 +27,21 @@ class BridgeStatusTileService : TileService() {
         private const val RESOURCES_VERSION = "2"
         private const val PREFS_BLE = "ancs_bridge_prefs"
         private const val PREFS_TELEMETRY = "ancs_telemetry_cache"
+        private const val MIN_UPDATE_INTERVAL_MS = 2_500L
 
-        fun requestUpdate(context: Context) {
-            runCatching {
-                getUpdater(context).requestUpdate(BridgeStatusTileService::class.java)
+        @Volatile
+        private var lastTileRequestMs: Long = 0L
+        private val tileUpdateExecutor = Executors.newSingleThreadExecutor()
+
+        fun requestUpdate(context: Context, force: Boolean = false) {
+            val now = SystemClock.elapsedRealtime()
+            if (!force && now - lastTileRequestMs < MIN_UPDATE_INTERVAL_MS) return
+            lastTileRequestMs = now
+            val appCtx = context.applicationContext
+            tileUpdateExecutor.execute {
+                runCatching {
+                    getUpdater(appCtx).requestUpdate(BridgeStatusTileService::class.java)
+                }
             }
         }
     }

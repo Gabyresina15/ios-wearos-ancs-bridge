@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.health.connect.client.PermissionController
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
+import androidx.wear.compose.foundation.lazy.ScalingLazyColumnDefaults
 import androidx.wear.compose.foundation.lazy.ScalingLazyListState
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
@@ -46,12 +47,27 @@ import androidx.wear.compose.material.*
 import androidx.wear.compose.material.dialog.Dialog
 import com.ancsbridge.watch.ble.*
 import com.ancsbridge.watch.health.TelemetrySyncManager
-import com.ancsbridge.watch.health.WatchTelemetrySnapshot
 import com.ancsbridge.watch.pan.WatchNetworkMode
 import kotlinx.coroutines.delay
-import java.text.SimpleDateFormat
-import java.util.Date
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+private val NotifTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+private val CardCorner20 = RoundedCornerShape(20.dp)
+private val CardCorner22 = RoundedCornerShape(22.dp)
+private val CardCorner24 = RoundedCornerShape(24.dp)
+private val PillCorner17 = RoundedCornerShape(17.dp)
+private val PillCorner18 = RoundedCornerShape(18.dp)
+
+@Composable
+private fun rememberFastScalingParams() = ScalingLazyColumnDefaults.scalingParams(
+    edgeScale = 0.88f,
+    edgeAlpha = 1.0f
+)
 
 class MainActivity : ComponentActivity() {
 
@@ -127,7 +143,6 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun WatchBridgePagerApp(service: AncsBleService?) {
     val focusRequester = remember { FocusRequester() }
-    val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
     // 4 páginas: 0 = Bandeja | 1 = Mi iPhone (inicio) | 2 = Panel Rápido | 3 = Fitness & Salud
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { 4 })
@@ -140,44 +155,22 @@ fun WatchBridgePagerApp(service: AncsBleService?) {
         ?: remember { mutableStateOf(BleConnectionState.DISCONNECTED) }
     val phoneName by service?.connectedDeviceName?.collectAsState()
         ?: remember { mutableStateOf("Buscando iPhone...") }
-    val iphoneBattery by service?.iphoneBatteryPercent?.collectAsState()
-        ?: remember { mutableStateOf(null) }
-    val nowPlaying by service?.nowPlaying?.collectAsState()
-        ?: remember { mutableStateOf(NowPlayingState()) }
-    val phoneContext by service?.phoneContext?.collectAsState()
-        ?: remember { mutableStateOf(PhoneContextState()) }
-    val telemetry by service?.latestTelemetry?.collectAsState()
-        ?: remember { mutableStateOf(null) }
-    val notifications by service?.notifications?.collectAsState()
-        ?: remember { mutableStateOf(emptyList()) }
-    val notificationMode by service?.notificationMode?.collectAsState()
-        ?: remember { mutableStateOf(WatchNotificationMode.NORMAL) }
-    val hapticStrength by service?.hapticStrength?.collectAsState()
-        ?: remember { mutableStateOf(WatchHapticStrength.DEFAULT) }
-    val notificationPrivacy by service?.notificationPrivacy?.collectAsState()
+    val companionConnected by remember(service) {
+        service?.phoneContext?.map { it.companionConnected }?.distinctUntilChanged()
+    }?.collectAsState(initial = false)
         ?: remember { mutableStateOf(false) }
-    val dailyStepGoal by service?.dailyStepGoal?.collectAsState()
-        ?: remember { mutableStateOf(8000) }
+    val incomingCallUid by remember(service) {
+        service?.notifications?.map { list -> list.firstOrNull { it.isIncomingCall }?.uid }?.distinctUntilChanged()
+    }?.collectAsState(initial = null)
+        ?: remember { mutableStateOf(null) }
     val flashlightMode by service?.flashlightMode?.collectAsState()
         ?: remember { mutableStateOf(WatchFlashlightMode.OFF) }
-    val priorityBundles by service?.priorityBundles?.collectAsState()
-        ?: remember { mutableStateOf(emptySet()) }
-    val networkMode by service?.networkMode?.collectAsState()
-        ?: remember { mutableStateOf(WatchNetworkMode.OFFLINE) }
-    val cameraPrompt by service?.cameraPrompt?.collectAsState()
-        ?: remember { mutableStateOf(null) }
-    val isMeasuringHr by service?.isMeasuringHr?.collectAsState()
-        ?: remember { mutableStateOf(false) }
-    val isFindingPhone by service?.isFindingPhone?.collectAsState()
-        ?: remember { mutableStateOf(false) }
     val isWatchRinging by service?.isWatchRinging?.collectAsState()
         ?: remember { mutableStateOf(false) }
 
     var selectedNotification by remember { mutableStateOf<AncsNotification?>(null) }
 
-    val isConnected = connState == BleConnectionState.READY || phoneContext.companionConnected
-    val incomingCall = notifications.firstOrNull { it.isIncomingCall }
-    val effectivePhoneBattery = phoneContext.phoneBatteryPercent ?: iphoneBattery
+    val isConnected = connState == BleConnectionState.READY || companionConnected
 
     val dispatchRotary = rememberSmoothRotaryScrollHandler {
         when (pagerState.currentPage) {
@@ -188,8 +181,8 @@ fun WatchBridgePagerApp(service: AncsBleService?) {
         }
     }
 
-    LaunchedEffect(incomingCall?.uid) {
-        if (incomingCall != null && pagerState.currentPage != 1) {
+    LaunchedEffect(incomingCallUid) {
+        if (incomingCallUid != null && pagerState.currentPage != 1) {
             pagerState.animateScrollToPage(1)
         }
     }
@@ -224,7 +217,6 @@ fun WatchBridgePagerApp(service: AncsBleService?) {
 
     Scaffold(
         timeText = { TimeText() },
-        vignette = { Vignette(vignettePosition = VignettePosition.TopAndBottom) },
         positionIndicator = { PositionIndicator(scalingLazyListState = activeListState) }
     ) {
         Box(
@@ -241,70 +233,29 @@ fun WatchBridgePagerApp(service: AncsBleService?) {
         ) {
             HorizontalPager(
                 state = pagerState,
-                beyondBoundsPageCount = 1,
+                beyondBoundsPageCount = 0,
                 modifier = Modifier.fillMaxSize()
             ) { page ->
                 when (page) {
                     0 -> ChronoNotificationsPage(
+                        service = service,
                         listState = notifListState,
-                        notifications = notifications,
-                        notificationMode = notificationMode,
-                        notificationPrivacy = notificationPrivacy,
-                        priorityBundles = priorityBundles,
-                        phoneName = phoneName,
-                        timeFormatter = timeFormatter,
-                        onSelectMode = { service?.setNotificationMode(it) },
-                        onClearAll = { service?.clearAllNotifications() },
                         onSelectNotification = { selectedNotification = it }
                     )
 
                     1 -> ChronoHomePage(
-                        listState = controlListState,
-                        phoneName = phoneName,
-                        connLabel = connState.label,
-                        isConnected = isConnected,
-                        phoneBattery = effectivePhoneBattery,
-                        phoneIsCharging = phoneContext.phoneIsCharging,
-                        networkMode = networkMode,
-                        companionConnected = phoneContext.companionConnected,
-                        nextCalendarEvent = phoneContext.nextCalendarEvent,
-                        incomingCall = incomingCall,
-                        isFindingPhone = isFindingPhone,
-                        cameraPrompt = cameraPrompt,
-                        nowPlaying = nowPlaying,
-                        notifCount = notifications.size,
-                        onRefreshConnection = { service?.refreshConnectionOrReconnect() },
-                        onAnswerCall = { service?.answerOrAcceptNotification(it) },
-                        onRejectCall = { service?.rejectOrDismissNotification(it) },
-                        onTriggerCamera = { service?.triggerRemoteCamera() },
-                        onToggleFindPhone = { service?.toggleFindMyIphone() },
-                        onMediaCommand = { service?.sendAmsMediaCommand(it) }
+                        service = service,
+                        listState = controlListState
                     )
 
                     2 -> ChronoQuickPanelPage(
-                        listState = quickPanelListState,
-                        notificationMode = notificationMode,
-                        flashlightMode = flashlightMode,
-                        isFindingPhone = isFindingPhone,
-                        notificationPrivacy = notificationPrivacy,
-                        hapticStrength = hapticStrength,
-                        cameraPrompt = cameraPrompt,
-                        onCycleMode = { service?.cycleNotificationMode() },
-                        onToggleFlashlight = { service?.toggleFlashlight() },
-                        onTriggerCamera = { service?.triggerRemoteCamera() },
-                        onToggleFindPhone = { service?.toggleFindMyIphone() },
-                        onTogglePrivacy = { service?.toggleNotificationPrivacy() },
-                        onCycleHaptic = { service?.cycleHapticStrength() }
+                        service = service,
+                        listState = quickPanelListState
                     )
 
                     else -> ChronoHealthPage(
-                        listState = healthListState,
-                        telemetry = telemetry,
-                        dailyStepGoal = dailyStepGoal,
-                        isMeasuringHr = isMeasuringHr,
-                        phoneName = phoneName,
-                        onTriggerHr = { service?.triggerHeartRateMeasurementNow() },
-                        onRefreshConnection = { service?.refreshConnectionOrReconnect() }
+                        service = service,
+                        listState = healthListState
                     )
                 }
             }
@@ -403,6 +354,7 @@ fun WatchBridgePagerApp(service: AncsBleService?) {
                         .focusRequester(detailFocus)
                         .focusable(),
                     state = detailScroll,
+                    scalingParams = rememberFastScalingParams(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -489,8 +441,7 @@ private fun ChronoPageIndicator(pagerState: PagerState, modifier: Modifier = Mod
             Box(
                 modifier = Modifier
                     .size(width = if (active) 14.dp else 5.dp, height = 5.dp)
-                    .clip(CircleShape)
-                    .background(if (active) ChronoSkyCyan else Color(0xFF343B4B))
+                    .background(if (active) ChronoSkyCyan else Color(0xFF343B4B), CircleShape)
             )
         }
     }
@@ -502,20 +453,25 @@ private fun ChronoPageIndicator(pagerState: PagerState, modifier: Modifier = Mod
 
 @Composable
 private fun ChronoNotificationsPage(
+    service: AncsBleService?,
     listState: ScalingLazyListState,
-    notifications: List<AncsNotification>,
-    notificationMode: WatchNotificationMode,
-    notificationPrivacy: Boolean,
-    priorityBundles: Set<String>,
-    phoneName: String,
-    timeFormatter: SimpleDateFormat,
-    onSelectMode: (WatchNotificationMode) -> Unit,
-    onClearAll: () -> Unit,
     onSelectNotification: (AncsNotification) -> Unit
 ) {
+    val notifications by service?.notifications?.collectAsState()
+        ?: remember { mutableStateOf(emptyList()) }
+    val notificationMode by service?.notificationMode?.collectAsState()
+        ?: remember { mutableStateOf(WatchNotificationMode.NORMAL) }
+    val notificationPrivacy by service?.notificationPrivacy?.collectAsState()
+        ?: remember { mutableStateOf(false) }
+    val priorityBundles by service?.priorityBundles?.collectAsState()
+        ?: remember { mutableStateOf(emptySet()) }
+    val phoneName by service?.connectedDeviceName?.collectAsState()
+        ?: remember { mutableStateOf("Buscando iPhone...") }
+
     ScalingLazyColumn(
         modifier = Modifier.fillMaxSize(),
         state = listState,
+        scalingParams = rememberFastScalingParams(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -565,17 +521,16 @@ private fun ChronoNotificationsPage(
             ) {
                 NotificationModeChips(
                     mode = notificationMode,
-                    onSelect = onSelectMode,
+                    onSelect = { service?.setNotificationMode(it) },
                     modifier = Modifier.weight(1f)
                 )
                 if (notifications.isNotEmpty()) {
                     Box(
                         modifier = Modifier
                             .size(34.dp)
-                            .clip(CircleShape)
-                            .background(ChronoSurface)
+                            .background(ChronoSurface, CircleShape)
                             .border(1.dp, ChronoBorder, CircleShape)
-                            .clickable(onClick = onClearAll),
+                            .clickable { service?.clearAllNotifications() },
                         contentAlignment = Alignment.Center
                     ) {
                         ChronoVectorIcon(glyph = ChronoGlyph.CLEAN, tint = ChronoSlate, size = 14.dp)
@@ -623,16 +578,20 @@ private fun ChronoNotificationsPage(
                 val appAccent = appColorForBundle(item.appIdentifier)
                 val isVip = priorityBundles.contains(item.appIdentifier)
                 val masked = notificationPrivacy && !item.isIncomingCall
+                val formattedTime = remember(item.timestamp) {
+                    Instant.ofEpochMilli(item.timestamp)
+                        .atZone(ZoneId.systemDefault())
+                        .format(NotifTimeFormatter)
+                }
 
                 Column(
                     modifier = Modifier
                         .fillMaxWidth(0.92f)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(ChronoSurface)
+                        .background(ChronoSurface, CardCorner20)
                         .border(
                             1.dp,
                             if (isVip) ChronoAmber.copy(alpha = 0.4f) else ChronoBorder,
-                            RoundedCornerShape(20.dp)
+                            CardCorner20
                         )
                         .clickable { onSelectNotification(item) }
                         .padding(12.dp)
@@ -646,8 +605,7 @@ private fun ChronoNotificationsPage(
                             Box(
                                 modifier = Modifier
                                     .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isVip) ChronoAmber else appAccent)
+                                    .background(if (isVip) ChronoAmber else appAccent, CircleShape)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
@@ -659,7 +617,7 @@ private fun ChronoNotificationsPage(
                             )
                         }
                         Text(
-                            text = timeFormatter.format(Date(item.timestamp)),
+                            text = formattedTime,
                             fontSize = 10.sp,
                             color = ChronoSlate
                         )
@@ -706,35 +664,41 @@ private fun ChronoNotificationsPage(
 }
 
 // =========================================================================
-// PÁGINA 1 (CENTRO): CHRONOGRAPH HERO + LLAMADAS + MULTIMEDIA AMS
+// PÁGINA 1 (CENTRO): CHRONOGRAPH HERO + LLAMADAS + MULTIMEDIA AMS CLÁSICO
 // =========================================================================
 
 @Composable
 private fun ChronoHomePage(
-    listState: ScalingLazyListState,
-    phoneName: String,
-    connLabel: String,
-    isConnected: Boolean,
-    phoneBattery: Int?,
-    phoneIsCharging: Boolean,
-    networkMode: WatchNetworkMode,
-    companionConnected: Boolean,
-    nextCalendarEvent: String?,
-    incomingCall: AncsNotification?,
-    isFindingPhone: Boolean,
-    cameraPrompt: String?,
-    nowPlaying: NowPlayingState,
-    notifCount: Int,
-    onRefreshConnection: () -> Unit,
-    onAnswerCall: (AncsNotification) -> Unit,
-    onRejectCall: (AncsNotification) -> Unit,
-    onTriggerCamera: () -> Unit,
-    onToggleFindPhone: () -> Unit,
-    onMediaCommand: (AmsRemoteCommandId) -> Unit
+    service: AncsBleService?,
+    listState: ScalingLazyListState
 ) {
+    val connState by service?.connectionState?.collectAsState()
+        ?: remember { mutableStateOf(BleConnectionState.DISCONNECTED) }
+    val phoneName by service?.connectedDeviceName?.collectAsState()
+        ?: remember { mutableStateOf("Buscando iPhone...") }
+    val iphoneBattery by service?.iphoneBatteryPercent?.collectAsState()
+        ?: remember { mutableStateOf(null) }
+    val nowPlaying by service?.nowPlaying?.collectAsState()
+        ?: remember { mutableStateOf(NowPlayingState()) }
+    val phoneContext by service?.phoneContext?.collectAsState()
+        ?: remember { mutableStateOf(PhoneContextState()) }
+    val networkMode by service?.networkMode?.collectAsState()
+        ?: remember { mutableStateOf(WatchNetworkMode.OFFLINE) }
+    val cameraPrompt by service?.cameraPrompt?.collectAsState()
+        ?: remember { mutableStateOf(null) }
+    val isFindingPhone by service?.isFindingPhone?.collectAsState()
+        ?: remember { mutableStateOf(false) }
+    val notifications by service?.notifications?.collectAsState()
+        ?: remember { mutableStateOf(emptyList()) }
+
+    val isConnected = connState == BleConnectionState.READY || phoneContext.companionConnected
+    val incomingCall = notifications.firstOrNull { it.isIncomingCall }
+    val effectivePhoneBattery = phoneContext.phoneBatteryPercent ?: iphoneBattery
+
     ScalingLazyColumn(
         modifier = Modifier.fillMaxSize(),
         state = listState,
+        scalingParams = rememberFastScalingParams(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -743,14 +707,13 @@ private fun ChronoHomePage(
                 modifier = Modifier
                     .padding(top = 14.dp)
                     .fillMaxWidth(0.92f)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(ChronoHeroCardGradient)
+                    .background(ChronoHeroCardGradient, CardCorner24)
                     .border(
                         1.dp,
                         if (isConnected) ChronoMintEmerald.copy(alpha = 0.45f) else ChronoBorder,
-                        RoundedCornerShape(24.dp)
+                        CardCorner24
                     )
-                    .clickable(onClick = onRefreshConnection)
+                    .clickable { service?.refreshConnectionOrReconnect() }
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -769,17 +732,17 @@ private fun ChronoHomePage(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        val batteryBadge = phoneBattery?.let {
-                            val chg = if (phoneIsCharging) "⚡" else ""
+                        val batteryBadge = effectivePhoneBattery?.let {
+                            val chg = if (phoneContext.phoneIsCharging) "⚡" else ""
                             " • $it%$chg"
                         } ?: ""
                         val netBadge = when (networkMode) {
                             WatchNetworkMode.WIFI -> " • Wi-Fi"
                             WatchNetworkMode.PAN -> " • PAN"
-                            WatchNetworkMode.OFFLINE -> if (companionConnected) " • iOS App" else ""
+                            WatchNetworkMode.OFFLINE -> if (phoneContext.companionConnected) " • iOS App" else ""
                         }
                         Text(
-                            text = connLabel + batteryBadge + netBadge,
+                            text = connState.label + batteryBadge + netBadge,
                             fontSize = 10.sp,
                             color = if (isConnected) ChronoMintEmerald else ChronoSlate,
                             maxLines = 1,
@@ -788,10 +751,10 @@ private fun ChronoHomePage(
                     }
                 }
 
-                if (nextCalendarEvent != null) {
+                if (phoneContext.nextCalendarEvent != null) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = nextCalendarEvent,
+                        text = phoneContext.nextCalendarEvent!!,
                         fontSize = 10.sp,
                         color = ChronoSkyCyan,
                         maxLines = 1,
@@ -806,9 +769,8 @@ private fun ChronoHomePage(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth(0.92f)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(Color(0xFF064E3B))
-                        .border(1.dp, ChronoMintEmerald.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
+                        .background(Color(0xFF064E3B), CardCorner22)
+                        .border(1.dp, ChronoMintEmerald.copy(alpha = 0.55f), CardCorner22)
                         .padding(12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -827,14 +789,14 @@ private fun ChronoHomePage(
                         horizontalArrangement = Arrangement.SpaceEvenly
                     ) {
                         Button(
-                            onClick = { onRejectCall(incomingCall) },
+                            onClick = { service?.rejectOrDismissNotification(incomingCall) },
                             modifier = Modifier.size(42.dp),
                             colors = ButtonDefaults.buttonColors(backgroundColor = ChronoCoral)
                         ) {
                             ChronoVectorIcon(glyph = ChronoGlyph.CLOSE, tint = Color.White, size = 16.dp)
                         }
                         Button(
-                            onClick = { onAnswerCall(incomingCall) },
+                            onClick = { service?.answerOrAcceptNotification(incomingCall) },
                             modifier = Modifier.size(42.dp),
                             colors = ButtonDefaults.buttonColors(backgroundColor = ChronoMintEmerald)
                         ) {
@@ -859,7 +821,7 @@ private fun ChronoHomePage(
                         label = "Cámara",
                         tint = ChronoSkyCyan,
                         active = false,
-                        onClick = onTriggerCamera,
+                        onClick = { service?.triggerRemoteCamera() },
                         modifier = Modifier.weight(1f)
                     )
                     ChronoPillButton(
@@ -867,7 +829,7 @@ private fun ChronoHomePage(
                         label = if (isFindingPhone) "Parar" else "Buscar",
                         tint = if (isFindingPhone) ChronoCoral else ChronoMintEmerald,
                         active = isFindingPhone,
-                        onClick = onToggleFindPhone,
+                        onClick = { service?.toggleFindMyIphone() },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -883,150 +845,108 @@ private fun ChronoHomePage(
             }
         }
 
+        // Control multimedia clásico siempre listo (compatible con reproducción local iOS + Spotify Connect en PC)
         item(key = "home_media") {
             Column(
                 modifier = Modifier
                     .fillMaxWidth(0.92f)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(ChronoSurface)
-                    .border(1.dp, ChronoBorder, RoundedCornerShape(24.dp))
+                    .background(ChronoSurface, CardCorner24)
+                    .border(1.dp, ChronoBorder, CardCorner24)
                     .padding(vertical = 10.dp, horizontal = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (nowPlaying.isIdle) {
-                    Text(
-                        text = "Nada sonando en este iPhone",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = ChronoSilver,
-                        textAlign = TextAlign.Center
-                    )
-                    val lastLine = listOf(nowPlaying.lastTitle, nowPlaying.lastArtist)
-                        .filter { it.isNotBlank() }
-                        .joinToString(" — ")
-                    if (lastLine.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Text(
-                            text = "Último: $lastLine",
-                            fontSize = 9.sp,
-                            color = ChronoSlate,
-                            maxLines = 2,
-                            textAlign = TextAlign.Center
-                        )
+                if (nowPlaying.playerName.isNotBlank() || nowPlaying.volumePercent != null) {
+                    val playerBadge = buildString {
+                        if (nowPlaying.playerName.isNotBlank()) append(nowPlaying.playerName)
+                        nowPlaying.volumePercent?.let {
+                            if (isNotEmpty()) append(" • ")
+                            append("$it% vol")
+                        }
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = playerBadge,
+                        fontSize = 9.sp,
+                        color = ChronoSkyCyan,
+                        maxLines = 1
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                }
+                Text(
+                    text = nowPlaying.title.ifBlank { "Sin reproducción" },
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = ChronoSilver,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val subtitleLine = if (nowPlaying.album.isNotBlank()) {
+                    "${nowPlaying.artist.ifBlank { "Control multimedia" }} • ${nowPlaying.album}"
+                } else {
+                    nowPlaying.artist.ifBlank { "Control multimedia" }
+                }
+                Text(
+                    text = subtitleLine,
+                    fontSize = 10.sp,
+                    color = ChronoSlate,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ChronoRoundIconButton(
+                        glyph = ChronoGlyph.PREV,
+                        tint = ChronoSkyCyan,
+                        sizeDp = 34
+                    ) { service?.sendAmsMediaCommand(AmsRemoteCommandId.PREVIOUS_TRACK) }
+
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(34.dp)
-                            .clip(RoundedCornerShape(17.dp))
+                            .size(42.dp)
+                            .clip(CircleShape)
                             .background(ChronoPrimaryGradient)
-                            .clickable { onMediaCommand(AmsRemoteCommandId.PLAY) },
+                            .clickable { service?.sendAmsMediaCommand(AmsRemoteCommandId.TOGGLE_PLAY_PAUSE) },
                         contentAlignment = Alignment.Center
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            ChronoVectorIcon(glyph = ChronoGlyph.PLAY, tint = Color.Black, size = 12.dp)
-                            Text(
-                                text = "Reproducir en el iPhone",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.Black
-                            )
-                        }
-                    }
-                } else {
-                    if (nowPlaying.playerName.isNotBlank() || nowPlaying.volumePercent != null) {
-                        val playerBadge = buildString {
-                            if (nowPlaying.playerName.isNotBlank()) append(nowPlaying.playerName)
-                            nowPlaying.volumePercent?.let {
-                                if (isNotEmpty()) append(" • ")
-                                append("$it% vol")
-                            }
-                        }
-                        Text(
-                            text = playerBadge,
-                            fontSize = 9.sp,
-                            color = ChronoSkyCyan,
-                            maxLines = 1
+                        ChronoVectorIcon(
+                            glyph = if (nowPlaying.isPlaying) ChronoGlyph.PAUSE else ChronoGlyph.PLAY,
+                            tint = Color.Black,
+                            size = 16.dp
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
                     }
-                    Text(
-                        text = nowPlaying.title.ifBlank { "Reproduciendo" },
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = ChronoSilver,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    val subtitleLine = if (nowPlaying.album.isNotBlank()) {
-                        "${nowPlaying.artist} • ${nowPlaying.album}"
-                    } else {
-                        nowPlaying.artist
-                    }
-                    Text(
-                        text = subtitleLine,
-                        fontSize = 10.sp,
-                        color = ChronoSlate,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        ChronoRoundIconButton(
-                            glyph = ChronoGlyph.PREV,
-                            tint = ChronoSkyCyan,
-                            sizeDp = 34
-                        ) { onMediaCommand(AmsRemoteCommandId.PREVIOUS_TRACK) }
 
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .background(ChronoPrimaryGradient)
-                                .clickable { onMediaCommand(AmsRemoteCommandId.PAUSE) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            ChronoVectorIcon(glyph = ChronoGlyph.PAUSE, tint = Color.Black, size = 16.dp)
-                        }
+                    ChronoRoundIconButton(
+                        glyph = ChronoGlyph.NEXT,
+                        tint = ChronoSkyCyan,
+                        sizeDp = 34
+                    ) { service?.sendAmsMediaCommand(AmsRemoteCommandId.NEXT_TRACK) }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(0.76f),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    ChronoRoundIconButton(
+                        glyph = ChronoGlyph.VOL_DOWN,
+                        tint = ChronoSlate,
+                        sizeDp = 28
+                    ) { service?.sendAmsMediaCommand(AmsRemoteCommandId.VOLUME_DOWN) }
 
-                        ChronoRoundIconButton(
-                            glyph = ChronoGlyph.NEXT,
-                            tint = ChronoSkyCyan,
-                            sizeDp = 34
-                        ) { onMediaCommand(AmsRemoteCommandId.NEXT_TRACK) }
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(0.76f),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        ChronoRoundIconButton(
-                            glyph = ChronoGlyph.VOL_DOWN,
-                            tint = ChronoSlate,
-                            sizeDp = 28
-                        ) { onMediaCommand(AmsRemoteCommandId.VOLUME_DOWN) }
-
-                        ChronoRoundIconButton(
-                            glyph = ChronoGlyph.VOL_UP,
-                            tint = ChronoSlate,
-                            sizeDp = 28
-                        ) { onMediaCommand(AmsRemoteCommandId.VOLUME_UP) }
-                    }
+                    ChronoRoundIconButton(
+                        glyph = ChronoGlyph.VOL_UP,
+                        tint = ChronoSlate,
+                        sizeDp = 28
+                    ) { service?.sendAmsMediaCommand(AmsRemoteCommandId.VOLUME_UP) }
                 }
             }
         }
 
         item(key = "home_hint") {
             Text(
-                text = "Bandeja ($notifCount)  •  Panel Rápido",
+                text = "Bandeja (${notifications.size})  •  Panel Rápido",
                 fontSize = 9.sp,
                 color = ChronoSlate,
                 modifier = Modifier.padding(bottom = 14.dp)
@@ -1041,23 +961,26 @@ private fun ChronoHomePage(
 
 @Composable
 private fun ChronoQuickPanelPage(
-    listState: ScalingLazyListState,
-    notificationMode: WatchNotificationMode,
-    flashlightMode: WatchFlashlightMode,
-    isFindingPhone: Boolean,
-    notificationPrivacy: Boolean,
-    hapticStrength: WatchHapticStrength,
-    cameraPrompt: String?,
-    onCycleMode: () -> Unit,
-    onToggleFlashlight: () -> Unit,
-    onTriggerCamera: () -> Unit,
-    onToggleFindPhone: () -> Unit,
-    onTogglePrivacy: () -> Unit,
-    onCycleHaptic: () -> Unit
+    service: AncsBleService?,
+    listState: ScalingLazyListState
 ) {
+    val notificationMode by service?.notificationMode?.collectAsState()
+        ?: remember { mutableStateOf(WatchNotificationMode.NORMAL) }
+    val flashlightMode by service?.flashlightMode?.collectAsState()
+        ?: remember { mutableStateOf(WatchFlashlightMode.OFF) }
+    val isFindingPhone by service?.isFindingPhone?.collectAsState()
+        ?: remember { mutableStateOf(false) }
+    val notificationPrivacy by service?.notificationPrivacy?.collectAsState()
+        ?: remember { mutableStateOf(false) }
+    val hapticStrength by service?.hapticStrength?.collectAsState()
+        ?: remember { mutableStateOf(WatchHapticStrength.DEFAULT) }
+    val cameraPrompt by service?.cameraPrompt?.collectAsState()
+        ?: remember { mutableStateOf(null) }
+
     ScalingLazyColumn(
         modifier = Modifier.fillMaxSize(),
         state = listState,
+        scalingParams = rememberFastScalingParams(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -1100,14 +1023,14 @@ private fun ChronoQuickPanelPage(
                     },
                     active = notificationMode != WatchNotificationMode.NORMAL,
                     activeColor = ChronoCoral,
-                    onClick = onCycleMode
+                    onClick = { service?.cycleNotificationMode() }
                 )
                 QuickControlPuck(
                     glyph = ChronoGlyph.FLASHLIGHT,
                     label = if (flashlightMode.isActive) flashlightMode.displayLabel else "Linterna",
                     active = flashlightMode.isActive,
                     activeColor = ChronoAmber,
-                    onClick = onToggleFlashlight
+                    onClick = { service?.toggleFlashlight() }
                 )
             }
         }
@@ -1122,14 +1045,14 @@ private fun ChronoQuickPanelPage(
                     label = "Cámara",
                     active = false,
                     activeColor = ChronoSkyCyan,
-                    onClick = onTriggerCamera
+                    onClick = { service?.triggerRemoteCamera() }
                 )
                 QuickControlPuck(
                     glyph = ChronoGlyph.RADAR,
                     label = if (isFindingPhone) "Parar" else "Buscar iOS",
                     active = isFindingPhone,
                     activeColor = ChronoCoral,
-                    onClick = onToggleFindPhone
+                    onClick = { service?.toggleFindMyIphone() }
                 )
             }
         }
@@ -1144,14 +1067,14 @@ private fun ChronoQuickPanelPage(
                     label = if (notificationPrivacy) "Privado" else "Visible",
                     active = notificationPrivacy,
                     activeColor = ChronoMintEmerald,
-                    onClick = onTogglePrivacy
+                    onClick = { service?.toggleNotificationPrivacy() }
                 )
                 QuickControlPuck(
                     glyph = ChronoGlyph.WAVE,
                     label = hapticStrength.displayLabel.take(8),
                     active = hapticStrength == WatchHapticStrength.PROMINENT,
                     activeColor = ChronoSkyCyan,
-                    onClick = onCycleHaptic
+                    onClick = { service?.cycleHapticStrength() }
                 )
             }
         }
@@ -1173,17 +1096,22 @@ private fun ChronoQuickPanelPage(
 
 @Composable
 private fun ChronoHealthPage(
-    listState: ScalingLazyListState,
-    telemetry: WatchTelemetrySnapshot?,
-    dailyStepGoal: Int,
-    isMeasuringHr: Boolean,
-    phoneName: String,
-    onTriggerHr: () -> Unit,
-    onRefreshConnection: () -> Unit
+    service: AncsBleService?,
+    listState: ScalingLazyListState
 ) {
+    val telemetry by service?.latestTelemetry?.collectAsState()
+        ?: remember { mutableStateOf(null) }
+    val dailyStepGoal by service?.dailyStepGoal?.collectAsState()
+        ?: remember { mutableStateOf(8000) }
+    val isMeasuringHr by service?.isMeasuringHr?.collectAsState()
+        ?: remember { mutableStateOf(false) }
+    val phoneName by service?.connectedDeviceName?.collectAsState()
+        ?: remember { mutableStateOf("Buscando iPhone...") }
+
     ScalingLazyColumn(
         modifier = Modifier.fillMaxSize(),
         state = listState,
+        scalingParams = rememberFastScalingParams(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -1211,9 +1139,8 @@ private fun ChronoHealthPage(
             Column(
                 modifier = Modifier
                     .fillMaxWidth(0.92f)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(ChronoSurface)
-                    .border(1.dp, ChronoBorder, RoundedCornerShape(22.dp))
+                    .background(ChronoSurface, CardCorner22)
+                    .border(1.dp, ChronoBorder, CardCorner22)
                     .padding(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -1264,14 +1191,16 @@ private fun ChronoHealthPage(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(34.dp)
-                        .clip(RoundedCornerShape(17.dp))
-                        .background(if (isMeasuringHr) ChronoCoral.copy(alpha = 0.25f) else ChronoElevated)
+                        .background(
+                            if (isMeasuringHr) ChronoCoral.copy(alpha = 0.25f) else ChronoElevated,
+                            PillCorner17
+                        )
                         .border(
                             1.dp,
                             if (isMeasuringHr) ChronoCoral.copy(alpha = 0.65f) else ChronoBorder,
-                            RoundedCornerShape(17.dp)
+                            PillCorner17
                         )
-                        .clickable(onClick = onTriggerHr),
+                        .clickable { service?.triggerHeartRateMeasurementNow() },
                     contentAlignment = Alignment.Center
                 ) {
                     Row(
@@ -1299,10 +1228,9 @@ private fun ChronoHealthPage(
             Column(
                 modifier = Modifier
                     .fillMaxWidth(0.92f)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(ChronoSurface)
-                    .border(1.dp, ChronoSkyCyan.copy(alpha = 0.3f), RoundedCornerShape(22.dp))
-                    .clickable(onClick = onRefreshConnection)
+                    .background(ChronoSurface, CardCorner22)
+                    .border(1.dp, ChronoSkyCyan.copy(alpha = 0.3f), CardCorner22)
+                    .clickable { service?.refreshConnectionOrReconnect() }
                     .padding(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -1452,9 +1380,8 @@ private fun ChronoPillButton(
     Row(
         modifier = modifier
             .height(36.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(if (active) tint.copy(alpha = 0.22f) else ChronoSurface)
-            .border(1.dp, if (active) tint.copy(alpha = 0.72f) else ChronoBorder, RoundedCornerShape(18.dp))
+            .background(if (active) tint.copy(alpha = 0.22f) else ChronoSurface, PillCorner18)
+            .border(1.dp, if (active) tint.copy(alpha = 0.72f) else ChronoBorder, PillCorner18)
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1482,8 +1409,7 @@ private fun ChronoRoundIconButton(
     Box(
         modifier = Modifier
             .size(sizeDp.dp)
-            .clip(CircleShape)
-            .background(ChronoElevated)
+            .background(ChronoElevated, CircleShape)
             .border(1.dp, ChronoBorder, CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
@@ -1510,8 +1436,7 @@ private fun QuickControlPuck(
         Box(
             modifier = Modifier
                 .size(46.dp)
-                .clip(CircleShape)
-                .background(puckBg)
+                .background(puckBg, CircleShape)
                 .border(1.5.dp, puckBorder, CircleShape)
                 .clickable(onClick = onClick),
             contentAlignment = Alignment.Center
@@ -1562,9 +1487,8 @@ private fun NotificationModeChips(
                 modifier = Modifier
                     .weight(1f)
                     .height(34.dp)
-                    .clip(RoundedCornerShape(17.dp))
-                    .background(bgColor)
-                    .border(1.dp, borderColor, RoundedCornerShape(17.dp))
+                    .background(bgColor, PillCorner17)
+                    .border(1.dp, borderColor, PillCorner17)
                     .clickable { onSelect(option) },
                 contentAlignment = Alignment.Center
             ) {

@@ -13,6 +13,7 @@ import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.WeightRecord
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
+import com.ancsbridge.watch.ble.BridgeProtocol
 import com.ancsbridge.watch.ble.NowPlayingState
 import com.ancsbridge.watch.ble.WatchNotificationMode
 import com.ancsbridge.watch.ble.WearDeviceIdentityResolver
@@ -20,7 +21,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import org.json.JSONObject
 import java.time.Instant
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
@@ -223,31 +223,15 @@ class TelemetrySyncManager(
         snapshot: WatchTelemetrySnapshot,
         notificationMode: WatchNotificationMode,
         isHfpConnected: Boolean,
-        isHidConnected: Boolean,
+        @Suppress("UNUSED_PARAMETER") isHidConnected: Boolean = false,
         nowPlaying: NowPlayingState? = null
     ): String {
-        val watchModelName = resolveWatchHardwareName()
-        return JSONObject().apply {
-            put("v", 2)
-            put("bat", snapshot.watchBatteryPercent)
-            put("chg", snapshot.isCharging)
-            put("steps", snapshot.stepsToday)
-            put("hr", snapshot.latestHeartRateBpm)
-            put("dnd", notificationMode.blocksDelivery)
-            put("notifMode", notificationMode.wireValue)
-            put("hfp", isHfpConnected)
-            put("hid", isHidConnected)
-            put("model", watchModelName)
-            if (nowPlaying != null) {
-                val title = if (nowPlaying.isIdle) nowPlaying.lastTitle else nowPlaying.title
-                val artist = if (nowPlaying.isIdle) nowPlaying.lastArtist else nowPlaying.artist
-                put("mTitle", title.take(36))
-                put("mArtist", artist.take(28))
-                put("mPlay", nowPlaying.isPlaying)
-                put("mIdle", nowPlaying.isIdle)
-                nowPlaying.volumePercent?.let { put("mVol", it) }
-            }
-            put("ts", snapshot.timestamp)
-        }.toString()
+        return BridgeProtocol.encodeTelemetryJson(
+            snapshot = snapshot,
+            watchModelName = resolveWatchHardwareName(),
+            notificationMode = notificationMode,
+            isHfpConnected = isHfpConnected,
+            nowPlaying = nowPlaying
+        )
     }
 }

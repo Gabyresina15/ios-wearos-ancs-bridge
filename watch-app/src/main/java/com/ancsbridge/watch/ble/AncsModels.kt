@@ -204,6 +204,76 @@ enum class WatchNotificationMode(val wireValue: String, val displayLabel: String
     }
 }
 
+enum class WatchHapticStrength(val wireValue: String, val displayLabel: String) {
+    OFF("off", "Desactivada"),
+    SUBTLE("subtle", "Sutil"),
+    DEFAULT("default", "Estándar"),
+    PROMINENT("prominent", "Prominente");
+
+    fun next(): WatchHapticStrength = when (this) {
+        DEFAULT -> PROMINENT
+        PROMINENT -> SUBTLE
+        SUBTLE -> OFF
+        OFF -> DEFAULT
+    }
+
+    companion object {
+        fun fromWire(raw: String?): WatchHapticStrength? {
+            if (raw.isNullOrBlank()) return null
+            return entries.firstOrNull { it.wireValue.equals(raw, ignoreCase = true) }
+        }
+    }
+}
+
+enum class WatchTilePrimaryMetric(val wireValue: String, val displayLabel: String) {
+    HEALTH("health", "Composición corporal"),
+    ACTIVITY("activity", "Actividad y pasos"),
+    AGENDA("agenda", "Agenda y estado");
+
+    companion object {
+        fun fromWire(raw: String?): WatchTilePrimaryMetric? {
+            if (raw.isNullOrBlank()) return null
+            return entries.firstOrNull { it.wireValue.equals(raw, ignoreCase = true) }
+        }
+    }
+}
+
+enum class WatchFlashlightMode(val wireValue: String, val displayLabel: String) {
+    OFF("off", "Apagada"),
+    WHITE("white", "Blanca"),
+    RED("red", "Roja"),
+    SOS("sos", "SOS");
+
+    val isActive: Boolean get() = this != OFF
+
+    fun nextActiveMode(): WatchFlashlightMode = when (this) {
+        OFF -> WHITE
+        WHITE -> RED
+        RED -> SOS
+        SOS -> WHITE
+    }
+
+    companion object {
+        fun fromWire(raw: String?): WatchFlashlightMode? {
+            if (raw.isNullOrBlank()) return null
+            return entries.firstOrNull { it.wireValue.equals(raw, ignoreCase = true) }
+        }
+    }
+}
+
+data class WatchDeviceConfig(
+    val hapticStrength: WatchHapticStrength = WatchHapticStrength.DEFAULT,
+    val notificationPrivacy: Boolean = false,
+    val allowSilentIosAlerts: Boolean = true,
+    val tileMetric: WatchTilePrimaryMetric = WatchTilePrimaryMetric.HEALTH,
+    val dailyStepGoal: Int = 8000,
+    val networkModeWire: String = "off",
+    val autoPanEnabled: Boolean = true,
+    val autoReconnectEnabled: Boolean = true,
+    val flashlightMode: WatchFlashlightMode = WatchFlashlightMode.OFF,
+    val clockDriftMs: Long = 0L
+)
+
 data class PhoneContextState(
     val phoneBatteryPercent: Int? = null,
     val phoneIsCharging: Boolean = false,

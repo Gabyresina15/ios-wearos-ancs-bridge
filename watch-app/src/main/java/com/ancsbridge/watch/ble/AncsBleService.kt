@@ -80,6 +80,13 @@ class AncsBleService : LifecycleService() {
         private const val KEY_NOTIF_MODE = "watch_notification_mode"
         private const val KEY_BLOCKED_BUNDLES = "blocked_bundles_set"
         private const val KEY_CLOCK_DRIFT_MS = "cts_clock_drift_ms"
+        private const val KEY_HAPTIC_STRENGTH = "watch_haptic_strength"
+        private const val KEY_NOTIF_PRIVACY = "watch_notif_privacy"
+        private const val KEY_PRIORITY_BUNDLES = "priority_bundles_set"
+        private const val KEY_TILE_METRIC = "watch_tile_metric"
+        private const val KEY_STEP_GOAL = "watch_daily_step_goal"
+        private const val KEY_NEXT_CALENDAR_EVENT = "last_next_calendar_event"
+        private const val KEY_AUTO_PAN = "watch_auto_pan"
     }
 
     inner class LocalBinder : Binder() {
@@ -173,6 +180,16 @@ class AncsBleService : LifecycleService() {
     val notificationMode: StateFlow<WatchNotificationMode> = _notificationMode.asStateFlow()
     private val _isWatchMuted = MutableStateFlow(false)
     val isWatchMuted: StateFlow<Boolean> = _isWatchMuted.asStateFlow()
+    private val _hapticStrength = MutableStateFlow(WatchHapticStrength.DEFAULT)
+    val hapticStrength: StateFlow<WatchHapticStrength> = _hapticStrength.asStateFlow()
+    private val _notificationPrivacy = MutableStateFlow(false)
+    val notificationPrivacy: StateFlow<Boolean> = _notificationPrivacy.asStateFlow()
+    private val _tileMetric = MutableStateFlow(WatchTilePrimaryMetric.HEALTH)
+    val tileMetric: StateFlow<WatchTilePrimaryMetric> = _tileMetric.asStateFlow()
+    private val _dailyStepGoal = MutableStateFlow(8000)
+    val dailyStepGoal: StateFlow<Int> = _dailyStepGoal.asStateFlow()
+    private val _flashlightMode = MutableStateFlow(WatchFlashlightMode.OFF)
+    val flashlightMode: StateFlow<WatchFlashlightMode> = _flashlightMode.asStateFlow()
     private val _cameraPrompt = MutableStateFlow<String?>(null)
     val cameraPrompt: StateFlow<String?> = _cameraPrompt.asStateFlow()
     @Volatile private var remoteCameraReady: Boolean = false
@@ -295,6 +312,19 @@ class AncsBleService : LifecycleService() {
         val storedMode = WatchNotificationMode.fromWire(prefs.getString(KEY_NOTIF_MODE, null))
             ?: WatchNotificationMode.fromLegacyMutedFlag(prefs.getBoolean(KEY_WATCH_MUTED, false))
         applyNotificationMode(storedMode, persist = false, notifyCompanions = false)
+        _hapticStrength.value = WatchHapticStrength.fromWire(prefs.getString(KEY_HAPTIC_STRENGTH, null))
+            ?: WatchHapticStrength.DEFAULT
+        _notificationPrivacy.value = prefs.getBoolean(KEY_NOTIF_PRIVACY, false)
+        _tileMetric.value = WatchTilePrimaryMetric.fromWire(prefs.getString(KEY_TILE_METRIC, null))
+            ?: WatchTilePrimaryMetric.HEALTH
+        _dailyStepGoal.value = prefs.getInt(KEY_STEP_GOAL, 8000).coerceIn(1000, 50000)
+        panController.setAutoPan(prefs.getBoolean(KEY_AUTO_PAN, true))
+        val defaultPriority = setOf(
+            "com.apple.mobilephone",
+            "net.whatsapp.WhatsApp",
+            "com.apple.MobileSMS"
+        )
+        _priorityBundles.value = prefs.getStringSet(KEY_PRIORITY_BUNDLES, defaultPriority) ?: defaultPriority
         _blockedBundles.value = prefs.getStringSet(KEY_BLOCKED_BUNDLES, setOf("com.apple.tips")) ?: emptySet()
         prefs.getString(KEY_LAST_IPHONE_NAME, null)?.let { savedName ->
             rawGapDeviceName = savedName
@@ -397,12 +427,14 @@ class AncsBleService : LifecycleService() {
         } else if (!enabled) {
             stopBleBridge()
         }
+        notifyWatchConfig()
     }
 
     fun setAllowDndNotifications(enabled: Boolean) {
         _allowDndNotifications.value = enabled
         getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_ALLOW_DND_NOTIFS, enabled).apply()
+        notifyWatchConfig()
     }
 
     fun setWatchMuted(muted: Boolean) {
@@ -481,8 +513,119 @@ class AncsBleService : LifecycleService() {
             .edit().putStringSet(KEY_BLOCKED_BUNDLES, bundles).apply()
     }
 
-    fun setAutoPanInternet(enabled: Boolean) {
+    fun updatePriorityBundles(bundles: Set<String>, notifyCompanion: Boolean = false) {
+        _priorityBundles.value = bundles
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putStringSet(KEY_PRIORITY_BUNDLES, bundles).apply()
+        if (notifyCompanion) {
+            notifyCompanionWatchEvent(BridgeProtocol.encodePrioritySyncEvent(bundles))
+        }
+    }
+
+    fun setHapticStrength(strength: WatchHapticStrength, playPreview: Boolean = false) {
+        _hapticStrength.value = strength
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putString(KEY_HAPTIC_STRENGTH, strength.wireValue).apply()
+        if (playPreview) {
+            playHapticPreview(strength)
+        }
+        notifyWatchConfig()
+    }
+
+    fun cycleHapticStrength(): WatchHapticStrength {
+        val next = _hapticStrength.value.next()
+        setHapticStrength(next, playPreview = true)
+        return next
+    }
+
+    fun playHapticPreview(strength: WatchHapticStrength = _hapticStrength.value) {
+        if (strength == WatchHapticStrength.OFF) return
+        val vibrator = (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+        when (strength) {
+            WatchHapticStrength.OFF -> Unit
+            WatchHapticStrength.SUBTLE ->
+                vibrator.vibrate(VibrationEffect.createOneShot(85, 110))
+            WatchHapticStrength.DEFAULT ->
+                vibrator.vibrate(VibrationEffect.createOneShot(160, VibrationEffect.DEFAULT_AMPLITUDE))
+            WatchHapticStrength.PROMINENT ->
+                vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 140, 90, 260), -1))
+        }
+    }
+
+    fun setNotificationPrivacy(enabled: Boolean) {
+        _notificationPrivacy.value = enabled
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_NOTIF_PRIVACY, enabled).apply()
+        notifyWatchConfig()
+    }
+
+    fun toggleNotificationPrivacy(): Boolean {
+        val next = !_notificationPrivacy.value
+        setNotificationPrivacy(next)
+        return next
+    }
+
+    fun setTileMetric(metric: WatchTilePrimaryMetric) {
+        _tileMetric.value = metric
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putString(KEY_TILE_METRIC, metric.wireValue).apply()
+        BridgeStatusTileService.requestUpdate(this)
+        notifyWatchConfig()
+    }
+
+    fun setDailyStepGoal(goal: Int) {
+        val clamped = goal.coerceIn(1000, 50000)
+        _dailyStepGoal.value = clamped
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putInt(KEY_STEP_GOAL, clamped).apply()
+        BridgeStatusTileService.requestUpdate(this)
+        notifyWatchConfig()
+    }
+
+    fun setAutoPan(enabled: Boolean) {
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_AUTO_PAN, enabled).apply()
         panController.setAutoPan(enabled)
+        notifyWatchConfig()
+    }
+
+    fun setAutoPanInternet(enabled: Boolean) = setAutoPan(enabled)
+
+    fun setFlashlightMode(mode: WatchFlashlightMode) {
+        _flashlightMode.value = mode
+        if (mode.isActive) {
+            val openIntent = Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+            runCatching { startActivity(openIntent) }
+        }
+        notifyWatchConfig()
+    }
+
+    fun toggleFlashlight() {
+        val next = if (_flashlightMode.value.isActive) WatchFlashlightMode.OFF else WatchFlashlightMode.WHITE
+        setFlashlightMode(next)
+    }
+
+    fun notifyWatchConfig() {
+        val networkWire = when (panController.networkMode.value) {
+            WatchNetworkMode.WIFI -> "wifi"
+            WatchNetworkMode.PAN -> "pan"
+            WatchNetworkMode.OFFLINE -> "off"
+        }
+        val cfg = WatchDeviceConfig(
+            hapticStrength = _hapticStrength.value,
+            notificationPrivacy = _notificationPrivacy.value,
+            allowSilentIosAlerts = _allowDndNotifications.value,
+            tileMetric = _tileMetric.value,
+            dailyStepGoal = _dailyStepGoal.value,
+            networkModeWire = networkWire,
+            autoPanEnabled = panController.autoPanEnabled.value,
+            autoReconnectEnabled = _autoReconnect.value,
+            flashlightMode = _flashlightMode.value,
+            clockDriftMs = getSavedClockDrift()
+        )
+        notifyCompanionWatchEvent(BridgeProtocol.encodeWatchConfigEvent(cfg))
     }
 
     fun refreshConnectionOrReconnect() {
@@ -992,7 +1135,10 @@ class AncsBleService : LifecycleService() {
                     _isFindingPhone.value = false
                 }
 
-                "SYNC_NOW" -> syncTelemetryNow()
+                "SYNC_NOW" -> {
+                    syncTelemetryNow()
+                    notifyWatchConfig()
+                }
 
                 "MEASURE_HR" -> triggerHeartRateMeasurementNow()
 
@@ -1008,6 +1154,70 @@ class AncsBleService : LifecycleService() {
 
                 BridgeProtocol.CMD_CAMERA_STATUS -> {
                     BridgeProtocol.decodeCameraStatus(json)?.let { handleCameraStatus(it) }
+                }
+
+                BridgeProtocol.CMD_SET_WATCH_PREFS -> {
+                    val patch = BridgeProtocol.decodeWatchPrefsPatch(json)
+                    val editor = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                    patch.hapticStrength?.let {
+                        _hapticStrength.value = it
+                        editor.putString(KEY_HAPTIC_STRENGTH, it.wireValue)
+                    }
+                    patch.notificationPrivacy?.let {
+                        _notificationPrivacy.value = it
+                        editor.putBoolean(KEY_NOTIF_PRIVACY, it)
+                    }
+                    patch.allowSilentIosAlerts?.let {
+                        _allowDndNotifications.value = it
+                        editor.putBoolean(KEY_ALLOW_DND_NOTIFS, it)
+                    }
+                    patch.tileMetric?.let {
+                        _tileMetric.value = it
+                        editor.putString(KEY_TILE_METRIC, it.wireValue)
+                    }
+                    patch.dailyStepGoal?.let {
+                        _dailyStepGoal.value = it
+                        editor.putInt(KEY_STEP_GOAL, it)
+                    }
+                    patch.autoPanEnabled?.let {
+                        editor.putBoolean(KEY_AUTO_PAN, it)
+                        panController.setAutoPan(it)
+                    }
+                    patch.autoReconnectEnabled?.let {
+                        setAutoReconnect(it)
+                    }
+                    editor.apply()
+                    BridgeStatusTileService.requestUpdate(this)
+                    notifyWatchConfig()
+                }
+
+                BridgeProtocol.CMD_GET_WATCH_CFG -> {
+                    notifyWatchConfig()
+                    notifyCompanionWatchEvent(BridgeProtocol.encodePrioritySyncEvent(_priorityBundles.value))
+                }
+
+                BridgeProtocol.CMD_SET_PRIORITY -> {
+                    val arr = json.optJSONArray("bundles") ?: JSONArray()
+                    val updated = mutableSetOf<String>()
+                    for (i in 0 until arr.length()) updated.add(arr.getString(i))
+                    updatePriorityBundles(updated, notifyCompanion = false)
+                }
+
+                BridgeProtocol.CMD_TEST_HAPTIC -> {
+                    val strength = WatchHapticStrength.fromWire(json.optString("hap")) ?: _hapticStrength.value
+                    playHapticPreview(strength)
+                }
+
+                BridgeProtocol.CMD_SET_FLASHLIGHT -> {
+                    val mode = WatchFlashlightMode.fromWire(json.optString("mode")) ?: WatchFlashlightMode.OFF
+                    setFlashlightMode(mode)
+                }
+
+                BridgeProtocol.CMD_SYNC_TIME -> {
+                    requestIphoneTimeSync()
+                    requestIphoneBatteryLevel()
+                    syncTelemetryNow()
+                    notifyWatchConfig()
                 }
 
                 "SET_BLOCKED" -> {
@@ -1075,9 +1285,19 @@ class AncsBleService : LifecycleService() {
                         companionPlatform = platform,
                         companionConnected = true
                     )
+                    getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().apply {
+                        if (nextEvent != null) {
+                            putString(KEY_NEXT_CALENDAR_EVENT, nextEvent)
+                        } else {
+                            remove(KEY_NEXT_CALENDAR_EVENT)
+                        }
+                        apply()
+                    }
                     updateConnectionState(BleConnectionState.READY)
                     updateAdvertisingStateForCurrentLink()
+                    BridgeStatusTileService.requestUpdate(this)
                     syncTelemetryNow()
+                    notifyWatchConfig()
                 }
 
                 "MEDIA_CMD" -> {
@@ -2071,12 +2291,28 @@ class AncsBleService : LifecycleService() {
         val mutedDelivery = mode == WatchNotificationMode.MUTE && !forceVibrate && !isIncomingCall
         val vibrator = (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
         val isPriorityApp = _priorityBundles.value.contains(item.appIdentifier)
+        val haptic = _hapticStrength.value
 
         if (!mutedDelivery) {
             when {
                 isIncomingCall -> {
                     activeCallUid = item.uid
                     vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 500, 300, 500, 600), 0))
+                }
+                haptic == WatchHapticStrength.OFF -> Unit
+                haptic == WatchHapticStrength.SUBTLE -> {
+                    if (isPriorityApp) {
+                        vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 100, 75, 130), -1))
+                    } else {
+                        vibrator.vibrate(VibrationEffect.createOneShot(85, 110))
+                    }
+                }
+                haptic == WatchHapticStrength.PROMINENT -> {
+                    if (isPriorityApp) {
+                        vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 160, 85, 260, 95, 220), -1))
+                    } else {
+                        vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 140, 90, 260), -1))
+                    }
                 }
                 isPriorityApp -> vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 220, 120, 280), -1))
                 else -> vibrator.vibrate(VibrationEffect.createOneShot(160, VibrationEffect.DEFAULT_AMPLITUDE))
@@ -2085,10 +2321,14 @@ class AncsBleService : LifecycleService() {
             activeCallUid = item.uid
         }
 
-        val bodyText = buildString {
+        val rawBodyText = buildString {
             if (item.subtitle.isNotEmpty()) append("${item.subtitle}\n")
             append(item.message)
         }.ifEmpty { item.appDisplayName }
+
+        val privateMask = _notificationPrivacy.value && !isIncomingCall
+        val displayTitle = if (privateMask) item.appDisplayName else if (isIncomingCall) item.title else "${item.appDisplayName}: ${item.title}"
+        val bodyText = if (privateMask) "🔒 Notificación privada • Tocá para abrir" else rawBodyText
 
         val openAppIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -2118,7 +2358,7 @@ class AncsBleService : LifecycleService() {
 
         val builder = Notification.Builder(this, channelId)
             .setSmallIcon(if (isIncomingCall) android.R.drawable.sym_call_incoming else android.R.drawable.sym_action_chat)
-            .setContentTitle(if (isIncomingCall) item.title else "${item.appDisplayName}: ${item.title}")
+            .setContentTitle(displayTitle)
             .setContentText(bodyText)
             .setStyle(Notification.BigTextStyle().bigText(bodyText))
             .setCategory(if (isIncomingCall) Notification.CATEGORY_CALL else Notification.CATEGORY_MESSAGE)

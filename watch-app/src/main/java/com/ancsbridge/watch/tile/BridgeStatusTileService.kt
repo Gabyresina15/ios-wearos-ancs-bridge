@@ -53,6 +53,9 @@ class BridgeStatusTileService : TileService() {
         val hrBpm = telPrefs.getLong("last_hr_bpm", 0L)
         val weightKg = telPrefs.getFloat("last_weight_kg", -1f)
         val fatPct = telPrefs.getFloat("last_body_fat_pct", -1f)
+        val tileMetric = blePrefs.getString("watch_tile_metric", "health") ?: "health"
+        val stepGoal = blePrefs.getInt("watch_daily_step_goal", 8000).coerceAtLeast(1000)
+        val nextEvent = blePrefs.getString("last_next_calendar_event", null)?.takeIf { it.isNotBlank() }
 
         val openAppAction = ModifiersBuilders.Clickable.Builder()
             .setId("open_bridge_app")
@@ -77,6 +80,16 @@ class BridgeStatusTileService : TileService() {
                 append(String.format(Locale.US, "%.1f%% grasa", fatPct))
             }
         }.ifEmpty { modeLine }
+
+        val primaryLine = when (tileMetric) {
+            "activity" -> {
+                val pct = ((steps * 100L) / stepGoal).coerceAtMost(999L)
+                val kcal = (steps * 0.042).toInt()
+                "🎯 $pct% meta • 🔥 $kcal kcal"
+            }
+            "agenda" -> nextEvent?.let { "📅 ${it.take(26)}" } ?: modeLine
+            else -> healthLine
+        }
 
         val rootLayout = LayoutElementBuilders.Box.Builder()
             .setWidth(expand())
@@ -135,7 +148,7 @@ class BridgeStatusTileService : TileService() {
                     .addContent(LayoutElementBuilders.Spacer.Builder().setHeight(dp(6f)).build())
                     .addContent(
                         LayoutElementBuilders.Text.Builder()
-                            .setText(healthLine)
+                            .setText(primaryLine)
                             .setFontStyle(
                                 LayoutElementBuilders.FontStyle.Builder()
                                     .setSize(sp(11f))

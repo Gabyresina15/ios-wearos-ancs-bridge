@@ -11,8 +11,8 @@ android {
         applicationId = "com.ancsbridge.watch"
         minSdk = 33
         targetSdk = 34
-        versionCode = 4
-        versionName = "3.2.0"
+        versionCode = 5
+        versionName = "3.3.0"
     }
 
     buildFeatures {

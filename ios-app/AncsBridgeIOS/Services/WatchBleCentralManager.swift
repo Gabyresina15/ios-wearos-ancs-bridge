@@ -23,8 +23,10 @@ final class WatchBleCentralManager: NSObject, ObservableObject {
     @Published private(set) var isRingingWatch = false
     @Published private(set) var recentNotifications: [WatchNotificationLogItem] = []
     @Published private(set) var blockedBundles: Set<String> = []
+    @Published private(set) var priorityBundles: Set<String> = []
     @Published private(set) var discoveredApps: [IosAppFilterCatalogItem] = IosAppFilterCatalogItem.defaultCatalog
     @Published private(set) var notificationMode: WatchNotificationMode = .normal
+    @Published private(set) var watchSettings = WatchDeviceSettings()
 
     var isConnected: Bool { linkState.isReady }
 
@@ -57,6 +59,7 @@ final class WatchBleCentralManager: NSObject, ObservableObject {
 
     private enum Keys {
         static let blocked = "bridge_blocked_bundles"
+        static let priority = "bridge_priority_bundles"
         static let watchId = "bridge_saved_watch_uuid"
         static let watchName = "bridge_saved_watch_name"
         static let resolvedApps = "bridge_resolved_app_names"
@@ -66,6 +69,9 @@ final class WatchBleCentralManager: NSObject, ObservableObject {
         super.init()
         UIDevice.current.isBatteryMonitoringEnabled = true
         blockedBundles = Set(defaults.stringArray(forKey: Keys.blocked) ?? ["com.apple.tips"])
+        let defaultPriority = ["com.apple.mobilephone", "net.whatsapp.WhatsApp", "com.apple.MobileSMS"]
+        priorityBundles = Set(defaults.stringArray(forKey: Keys.priority) ?? defaultPriority)
+        watchSettings.dailyStepGoal = HealthKitSyncManager.shared.dailyStepGoal
         if let saved = defaults.string(forKey: Keys.watchName), !saved.isEmpty {
             watchName = saved
         }
@@ -403,6 +409,73 @@ final class WatchBleCentralManager: NSObject, ObservableObject {
         sendJson(["v": 2, "cmd": "SET_NOTIF_MODE", "mode": mode.rawValue])
     }
 
+    func cycleNotificationMode() {
+        let next: WatchNotificationMode
+        switch notificationMode {
+        case .normal: next = .mute
+        case .mute: next = .dnd
+        case .dnd: next = .normal
+        }
+        setNotificationMode(next)
+    }
+
+    func setHapticStrength(_ strength: WatchHapticStrength) {
+        watchSettings.hapticStrength = strength
+        sendJson(["v": 2, "cmd": "SET_WATCH_PREFS", "hap": strength.rawValue])
+    }
+
+    func testWatchHaptic(_ strength: WatchHapticStrength? = nil) {
+        let target = strength ?? watchSettings.hapticStrength
+        sendJson(["v": 2, "cmd": "TEST_HAPTIC", "hap": target.rawValue])
+    }
+
+    func setNotificationPrivacy(_ enabled: Bool) {
+        watchSettings.notificationPrivacy = enabled
+        sendJson(["v": 2, "cmd": "SET_WATCH_PREFS", "priv": enabled])
+    }
+
+    func setAllowSilentIosAlerts(_ enabled: Bool) {
+        watchSettings.allowSilentIosAlerts = enabled
+        sendJson(["v": 2, "cmd": "SET_WATCH_PREFS", "sil": enabled])
+    }
+
+    func setTilePrimaryMetric(_ metric: WatchTilePrimaryMetric) {
+        watchSettings.tileMetric = metric
+        sendJson(["v": 2, "cmd": "SET_WATCH_PREFS", "tile": metric.rawValue])
+    }
+
+    func setDailyStepGoal(_ goal: Int) {
+        let clamped = min(50000, max(1000, goal))
+        watchSettings.dailyStepGoal = clamped
+        HealthKitSyncManager.shared.updateStepGoal(clamped)
+        sendJson(["v": 2, "cmd": "SET_WATCH_PREFS", "goal": clamped])
+    }
+
+    func setAutoPanEnabled(_ enabled: Bool) {
+        watchSettings.autoPanEnabled = enabled
+        sendJson(["v": 2, "cmd": "SET_WATCH_PREFS", "pan": enabled])
+    }
+
+    func setWatchFlashlight(_ mode: WatchFlashlightMode) {
+        watchSettings.flashlightMode = mode
+        sendJson(["v": 2, "cmd": "SET_FLASHLIGHT", "mode": mode.rawValue])
+    }
+
+    func toggleWatchFlashlight() {
+        let next: WatchFlashlightMode = (watchSettings.flashlightMode == .off) ? .white : .off
+        setWatchFlashlight(next)
+    }
+
+    func syncWatchTimeAndContext() {
+        sendPhoneContext()
+        sendJson(["v": 2, "cmd": "SYNC_TIME"])
+    }
+
+    func openRemoteCameraFromPhone() {
+        RemoteCameraController.shared.presentAndStart()
+        sendCameraStatus("ready")
+    }
+
     func sendCameraStatus(_ status: String) {
         sendJson(["v": 2, "cmd": "CAMERA_STATUS", "status": status])
     }
@@ -425,6 +498,15 @@ final class WatchBleCentralManager: NSObject, ObservableObject {
         let array = Array(blockedBundles).sorted()
         defaults.set(array, forKey: Keys.blocked)
         sendJson(["cmd": "SET_BLOCKED", "bundles": array])
+    }
+
+    func isPriority(_ bundleId: String) -> Bool { priorityBundles.contains(bundleId) }
+
+    func setPriority(_ isPriority: Bool, bundleId: String) {
+        if isPriority { priorityBundles.insert(bundleId) } else { priorityBundles.remove(bundleId) }
+        let array = Array(priorityBundles).sorted()
+        defaults.set(array, forKey: Keys.priority)
+        sendJson(["v": 2, "cmd": "SET_PRIORITY", "bundles": array])
     }
 
     func clearRecentNotifications() {
@@ -576,6 +658,39 @@ final class WatchBleCentralManager: NSObject, ObservableObject {
             }
             upsertDiscoveredApp(bundleId: item.app, appName: item.appName)
 
+        case "WATCH_CFG":
+            var cfg = watchSettings
+            if let hapRaw = json["hap"] as? String, let hap = WatchHapticStrength(rawValue: hapRaw) {
+                cfg.hapticStrength = hap
+            }
+            if let priv = json["priv"] as? Bool { cfg.notificationPrivacy = priv }
+            if let sil = json["sil"] as? Bool { cfg.allowSilentIosAlerts = sil }
+            if let tileRaw = json["tile"] as? String, let tile = WatchTilePrimaryMetric(rawValue: tileRaw) {
+                cfg.tileMetric = tile
+            }
+            if let goal = json["goal"] as? Int, goal >= 1000 {
+                cfg.dailyStepGoal = goal
+                HealthKitSyncManager.shared.updateStepGoal(goal)
+            }
+            if let net = json["net"] as? String { cfg.networkMode = net }
+            if let pan = json["pan"] as? Bool { cfg.autoPanEnabled = pan }
+            if let rec = json["rec"] as? Bool { cfg.autoReconnectEnabled = rec }
+            if let flRaw = json["fl"] as? String, let fl = WatchFlashlightMode(rawValue: flRaw) {
+                cfg.flashlightMode = fl
+            }
+            if let drift = json["drift"] as? Int64 {
+                cfg.clockDriftMs = drift
+            } else if let driftNum = json["drift"] as? NSNumber {
+                cfg.clockDriftMs = driftNum.int64Value
+            }
+            watchSettings = cfg
+
+        case "PRIORITY_SYNC":
+            if let bundles = json["bundles"] as? [String] {
+                priorityBundles = Set(bundles)
+                defaults.set(bundles.sorted(), forKey: Keys.priority)
+            }
+
         default:
             break
         }
@@ -594,6 +709,9 @@ final class WatchBleCentralManager: NSObject, ObservableObject {
 
         sendPhoneContext()
         sendJson(["cmd": "SET_BLOCKED", "bundles": Array(blockedBundles).sorted()])
+        sendJson(["v": 2, "cmd": "SET_PRIORITY", "bundles": Array(priorityBundles).sorted()])
+        sendJson(["v": 2, "cmd": "SET_WATCH_PREFS", "goal": HealthKitSyncManager.shared.dailyStepGoal])
+        sendJson(["v": 2, "cmd": "GET_WATCH_CFG"])
         if let p = peripheral, let c = telemetryChar { p.readValue(for: c) }
         Task {
             await HealthKitSyncManager.shared.refreshBodyComposition()

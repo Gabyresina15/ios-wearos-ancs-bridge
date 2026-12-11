@@ -48,6 +48,116 @@ enum WatchNotificationMode: String, CaseIterable, Equatable {
     }
 }
 
+enum WatchHapticStrength: String, CaseIterable, Equatable {
+    case off
+    case subtle
+    case `default`
+    case prominent
+
+    var title: String {
+        switch self {
+        case .off: return "Desactivada"
+        case .subtle: return "Sutil"
+        case .default: return "Estándar"
+        case .prominent: return "Prominente"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .off: return "Sin vibración al recibir alertas"
+        case .subtle: return "Pulso corto y discreto en la muñeca"
+        case .default: return "Equilibrio nativo entre alertas y batería"
+        case .prominent: return "Doble toque firme antes de cada alerta"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .off: return "iphone.slash"
+        case .subtle: return "wave.3.left"
+        case .default: return "iphone.radiowaves.left.and.right"
+        case .prominent: return "hand.tap.fill"
+        }
+    }
+}
+
+enum WatchTilePrimaryMetric: String, CaseIterable, Equatable {
+    case health
+    case activity
+    case agenda
+
+    var title: String {
+        switch self {
+        case .health: return "Composición corporal"
+        case .activity: return "Actividad y pasos"
+        case .agenda: return "Agenda y estado"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .health: return "Peso y porcentaje de grasa de Apple Health"
+        case .activity: return "Progreso de meta diaria y calorías activas"
+        case .agenda: return "Próximo evento del calendario del iPhone"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .health: return "scalemass.fill"
+        case .activity: return "figure.run.circle.fill"
+        case .agenda: return "calendar.badge.clock"
+        }
+    }
+}
+
+enum WatchFlashlightMode: String, CaseIterable, Equatable {
+    case off
+    case white
+    case red
+    case sos
+
+    var title: String {
+        switch self {
+        case .off: return "Apagada"
+        case .white: return "Blanca 100%"
+        case .red: return "Roja nocturna"
+        case .sos: return "Baliza SOS"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .off: return "flashlight.off.fill"
+        case .white: return "flashlight.on.fill"
+        case .red: return "light.beacon.max.fill"
+        case .sos: return "sos.circle.fill"
+        }
+    }
+}
+
+struct WatchDeviceSettings: Equatable {
+    var hapticStrength: WatchHapticStrength = .default
+    var notificationPrivacy: Bool = false
+    var allowSilentIosAlerts: Bool = true
+    var tileMetric: WatchTilePrimaryMetric = .health
+    var dailyStepGoal: Int = 8000
+    var networkMode: String = "off"
+    var autoPanEnabled: Bool = true
+    var autoReconnectEnabled: Bool = true
+    var flashlightMode: WatchFlashlightMode = .off
+    var clockDriftMs: Int64 = 0
+
+    var networkDisplayTitle: String {
+        switch networkMode {
+        case "wifi": return "Wi-Fi"
+        case "pan": return "Bluetooth PAN"
+        default: return "BLE Directo"
+        }
+    }
+}
+
 // MARK: - Resolución Dinámica de Hardware (Cero Nombres Hardcodeados)
 
 enum DeviceHardwareResolver {
@@ -239,6 +349,14 @@ struct IosAppFilterCatalogItem: Identifiable, Equatable {
     var name: String
     let bundleId: String
     let symbol: String
+
+    var accentHint: String {
+        let lower = bundleId.lowercased()
+        if lower.contains("whatsapp") || lower.contains("mobilephone") { return "emerald" }
+        if lower.contains("instagram") || lower.contains("gmail") { return "coral" }
+        if lower.contains("telegra") || lower.contains("sms") || lower.contains("mercadopago") { return "cyan" }
+        return "amber"
+    }
 
     static let defaultCatalog: [IosAppFilterCatalogItem] = [
         IosAppFilterCatalogItem(name: "WhatsApp", bundleId: "net.whatsapp.WhatsApp", symbol: "message.fill"),

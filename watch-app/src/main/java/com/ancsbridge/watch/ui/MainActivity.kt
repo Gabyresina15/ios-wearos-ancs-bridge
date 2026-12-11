@@ -1,12 +1,14 @@
 package com.ancsbridge.watch.ui
 
 import android.Manifest
+import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.os.Bundle
 import android.os.IBinder
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,6 +32,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.rotary.onRotaryScrollEvent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,6 +46,8 @@ import androidx.wear.compose.material.*
 import androidx.wear.compose.material.dialog.Dialog
 import com.ancsbridge.watch.ble.*
 import com.ancsbridge.watch.health.TelemetrySyncManager
+import com.ancsbridge.watch.pan.WatchNetworkMode
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -134,10 +139,11 @@ fun WatchBridgePagerApp(service: AncsBleService?) {
     val focusRequester = remember { FocusRequester() }
     val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
-    // 3 páginas: 0 = Notificaciones | 1 = Control Principal (por defecto) | 2 = Salud
-    val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
+    // 4 páginas: 0 = Bandeja | 1 = Mi iPhone (inicio) | 2 = Panel Rápido | 3 = Salud & Fitness
+    val pagerState = rememberPagerState(initialPage = 1, pageCount = { 4 })
     val notifListState = rememberScalingLazyListState()
     val controlListState = rememberScalingLazyListState()
+    val quickPanelListState = rememberScalingLazyListState()
     val healthListState = rememberScalingLazyListState()
 
     val connState by service?.connectionState?.collectAsState()
@@ -156,6 +162,18 @@ fun WatchBridgePagerApp(service: AncsBleService?) {
         ?: remember { mutableStateOf(emptyList()) }
     val notificationMode by service?.notificationMode?.collectAsState()
         ?: remember { mutableStateOf(WatchNotificationMode.NORMAL) }
+    val hapticStrength by service?.hapticStrength?.collectAsState()
+        ?: remember { mutableStateOf(WatchHapticStrength.DEFAULT) }
+    val notificationPrivacy by service?.notificationPrivacy?.collectAsState()
+        ?: remember { mutableStateOf(false) }
+    val dailyStepGoal by service?.dailyStepGoal?.collectAsState()
+        ?: remember { mutableStateOf(8000) }
+    val flashlightMode by service?.flashlightMode?.collectAsState()
+        ?: remember { mutableStateOf(WatchFlashlightMode.OFF) }
+    val priorityBundles by service?.priorityBundles?.collectAsState()
+        ?: remember { mutableStateOf(emptySet()) }
+    val networkMode by service?.networkMode?.collectAsState()
+        ?: remember { mutableStateOf(WatchNetworkMode.OFFLINE) }
     val cameraPrompt by service?.cameraPrompt?.collectAsState()
         ?: remember { mutableStateOf(null) }
     val isMeasuringHr by service?.isMeasuringHr?.collectAsState()
@@ -185,6 +203,7 @@ fun WatchBridgePagerApp(service: AncsBleService?) {
     val activeListState = when (pagerState.currentPage) {
         0 -> notifListState
         1 -> controlListState
+        2 -> quickPanelListState
         else -> healthListState
     }
 
@@ -326,11 +345,12 @@ fun WatchBridgePagerApp(service: AncsBleService?) {
                                                     .background(appAccent)
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
+                                            val isVip = priorityBundles.contains(item.appIdentifier)
                                             Text(
-                                                text = item.appDisplayName,
+                                                text = if (isVip) "★ ${item.appDisplayName}" else item.appDisplayName,
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = appAccent,
+                                                color = if (isVip) AccentAmber else appAccent,
                                                 maxLines = 1
                                             )
                                         }
@@ -341,15 +361,20 @@ fun WatchBridgePagerApp(service: AncsBleService?) {
                                         )
                                     }
                                     Spacer(modifier = Modifier.height(3.dp))
+                                    val masked = notificationPrivacy && !item.isIncomingCall
                                     Text(
-                                        text = item.title,
+                                        text = if (masked) "🔒 Notificación privada" else item.title,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = Color.White,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    val body = item.message.ifEmpty { item.subtitle }
+                                    val body = if (masked) {
+                                        "Tocá para mostrar mensaje"
+                                    } else {
+                                        item.message.ifEmpty { item.subtitle }
+                                    }
                                     if (body.isNotEmpty()) {
                                         Spacer(modifier = Modifier.height(2.dp))
                                         Text(
@@ -415,13 +440,21 @@ fun WatchBridgePagerApp(service: AncsBleService?) {
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        val batteryBadge = effectivePhoneBattery?.let { " • 🔋 $it%" } ?: ""
-                                        val appBadge = if (phoneContext.companionConnected) " • App iOS" else ""
+                                        val batteryBadge = effectivePhoneBattery?.let {
+                                            val chg = if (phoneContext.phoneIsCharging) "⚡" else ""
+                                            " • 🔋$it%$chg"
+                                        } ?: ""
+                                        val netBadge = when (networkMode) {
+                                            WatchNetworkMode.WIFI -> " • Wi-Fi"
+                                            WatchNetworkMode.PAN -> " • PAN"
+                                            WatchNetworkMode.OFFLINE -> if (phoneContext.companionConnected) " • App iOS" else ""
+                                        }
                                         Text(
-                                            text = connState.label + batteryBadge + appBadge,
+                                            text = connState.label + batteryBadge + netBadge,
                                             fontSize = 10.sp,
                                             color = if (isConnected) AccentEmerald else TextSecondary,
-                                            maxLines = 1
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -662,7 +695,7 @@ fun WatchBridgePagerApp(service: AncsBleService?) {
 
                         item {
                             Text(
-                                text = "⬅ Mensajes (${notifications.size})  •  Salud ➡",
+                                text = "⬅ Bandeja (${notifications.size})  •  Panel Rápido ➡",
                                 fontSize = 9.sp,
                                 color = TextSecondary,
                                 modifier = Modifier.padding(bottom = 14.dp)
@@ -671,7 +704,120 @@ fun WatchBridgePagerApp(service: AncsBleService?) {
                     }
 
                     // =========================================================================
-                    // PÁGINA 2 (DERECHA): SALUD DEL RELOJ + BALANZA FEMMTO
+                    // PÁGINA 2: PANEL RÁPIDO (ONE UI WATCH / CONTROL CENTER)
+                    // =========================================================================
+                    2 -> ScalingLazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        state = quickPanelListState,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        item {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.padding(top = 14.dp)
+                            ) {
+                                Text(
+                                    text = "Panel Rápido",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = cameraPrompt ?: "${notificationMode.displayLabel} • Háptica ${hapticStrength.displayLabel.lowercase(Locale.ROOT)}",
+                                    fontSize = 9.sp,
+                                    color = if (cameraPrompt != null) AccentAmber else TextSecondary,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2
+                                )
+                            }
+                        }
+
+                        // Fila 1: Modo notificaciones • Linterna
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(0.92f),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                QuickControlTile(
+                                    label = when (notificationMode) {
+                                        WatchNotificationMode.NORMAL -> "🔔 On"
+                                        WatchNotificationMode.MUTE -> "🔕 Sil"
+                                        WatchNotificationMode.DND -> "🚫 DND"
+                                    },
+                                    active = notificationMode != WatchNotificationMode.NORMAL,
+                                    activeColor = AccentCoral,
+                                    onClick = { service?.cycleNotificationMode() },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                QuickControlTile(
+                                    label = if (flashlightMode.isActive) "🔦 ${flashlightMode.displayLabel}" else "🔦 Luz",
+                                    active = flashlightMode.isActive,
+                                    activeColor = AccentAmber,
+                                    onClick = { service?.toggleFlashlight() },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+
+                        // Fila 2: Cámara remota • Buscar iPhone
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(0.92f),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                QuickControlTile(
+                                    label = "📸 Cámara",
+                                    active = false,
+                                    activeColor = AccentCyan,
+                                    onClick = { service?.triggerRemoteCamera() },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                QuickControlTile(
+                                    label = if (isFindingPhone) "🔇 Parar" else "📡 Buscar",
+                                    active = isFindingPhone,
+                                    activeColor = AccentCoral,
+                                    onClick = { service?.toggleFindMyIphone() },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+
+                        // Fila 3: Privacidad • Fuerza háptica
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(0.92f),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                QuickControlTile(
+                                    label = if (notificationPrivacy) "🔒 Priv." else "🔓 Visible",
+                                    active = notificationPrivacy,
+                                    activeColor = AccentEmerald,
+                                    onClick = { service?.toggleNotificationPrivacy() },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                QuickControlTile(
+                                    label = "📳 ${hapticStrength.displayLabel.take(6)}",
+                                    active = hapticStrength == WatchHapticStrength.PROMINENT,
+                                    activeColor = AccentCyan,
+                                    onClick = { service?.cycleHapticStrength() },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+
+                        item {
+                            Text(
+                                text = "⬅ Mi iPhone  •  Salud ➡",
+                                fontSize = 9.sp,
+                                color = TextSecondary,
+                                modifier = Modifier.padding(top = 4.dp, bottom = 14.dp)
+                            )
+                        }
+                    }
+
+                    // =========================================================================
+                    // PÁGINA 3 (DERECHA): SALUD DEL RELOJ + FITNESS + APPLE HEALTH
                     // =========================================================================
                     else -> ScalingLazyColumn(
                         modifier = Modifier.fillMaxSize(),
@@ -689,9 +835,12 @@ fun WatchBridgePagerApp(service: AncsBleService?) {
                             )
                         }
 
-                        // 1. Pasos y Frecuencia Cardíaca del Reloj
+                        // 1. Pasos, Meta diaria y Frecuencia Cardíaca del Reloj
                         item {
                             val steps = telemetry?.stepsToday ?: 0L
+                            val goal = dailyStepGoal.coerceAtLeast(1000)
+                            val goalPct = ((steps * 100L) / goal).coerceAtMost(999L)
+                            val progress = (steps.toFloat() / goal.toFloat()).coerceIn(0.04f, 1f)
                             val distanceKm = (steps * 0.00076).let { String.format(Locale.US, "%.2f km", it) }
                             val kcal = (steps * 0.042).toInt()
                             val hrVal = telemetry?.latestHeartRateBpm?.takeIf { it > 0 }?.toString() ?: "--"
@@ -711,13 +860,13 @@ fun WatchBridgePagerApp(service: AncsBleService?) {
                                 ) {
                                     Column {
                                         Text(
-                                            text = "$steps",
-                                            fontSize = 18.sp,
+                                            text = "$steps / $goal",
+                                            fontSize = 15.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = AccentEmerald
                                         )
                                         Text(
-                                            text = "pasos • $distanceKm • $kcal kcal",
+                                            text = "$goalPct% • $distanceKm • $kcal kcal",
                                             fontSize = 9.sp,
                                             color = TextSecondary
                                         )
@@ -735,6 +884,22 @@ fun WatchBridgePagerApp(service: AncsBleService?) {
                                             color = if (isMeasuringHr) AccentAmber else TextSecondary
                                         )
                                     }
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF20222C))
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(progress)
+                                            .fillMaxHeight()
+                                            .clip(CircleShape)
+                                            .background(AccentEmerald)
+                                    )
                                 }
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Button(
@@ -824,7 +989,7 @@ fun WatchBridgePagerApp(service: AncsBleService?) {
                 }
             }
 
-            // Indicador superior de las 3 páginas (Bandeja | Control | Salud)
+            // Indicador superior de las 4 páginas (Bandeja | Mi iPhone | Panel | Salud)
             Row(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -832,7 +997,7 @@ fun WatchBridgePagerApp(service: AncsBleService?) {
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                repeat(3) { idx ->
+                repeat(4) { idx ->
                     val active = pagerState.currentPage == idx
                     Box(
                         modifier = Modifier
@@ -840,6 +1005,87 @@ fun WatchBridgePagerApp(service: AncsBleService?) {
                             .clip(CircleShape)
                             .background(if (active) AccentEmerald else Color(0xFF3F3F46))
                     )
+                }
+            }
+        }
+
+        // Diálogo de Linterna de Pantalla Completa (Watch Flashlight / Beacon)
+        Dialog(
+            showDialog = flashlightMode.isActive,
+            onDismissRequest = { service?.setFlashlightMode(WatchFlashlightMode.OFF) }
+        ) {
+            val activity = LocalContext.current as? Activity
+            var sosLit by remember { mutableStateOf(true) }
+
+            DisposableEffect(flashlightMode) {
+                val window = activity?.window
+                val previousBrightness = window?.attributes?.screenBrightness ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                if (window != null && flashlightMode.isActive) {
+                    val lp = window.attributes
+                    lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL
+                    window.attributes = lp
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+                onDispose {
+                    if (window != null) {
+                        val lp = window.attributes
+                        lp.screenBrightness = previousBrightness
+                        window.attributes = lp
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                }
+            }
+
+            LaunchedEffect(flashlightMode) {
+                if (flashlightMode == WatchFlashlightMode.SOS) {
+                    while (true) {
+                        sosLit = !sosLit
+                        delay(350L)
+                    }
+                } else {
+                    sosLit = true
+                }
+            }
+
+            val bgColor = when (flashlightMode) {
+                WatchFlashlightMode.WHITE -> Color.White
+                WatchFlashlightMode.RED -> Color(0xFFFF1E2D)
+                WatchFlashlightMode.SOS -> if (sosLit) Color.White else Color.Black
+                WatchFlashlightMode.OFF -> Color.Black
+            }
+            val fgColor = if (bgColor == Color.Black) Color.White else Color.Black
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(bgColor)
+                    .clickable { service?.setFlashlightMode(flashlightMode.nextActiveMode()) }
+                    .padding(16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "Linterna: ${flashlightMode.displayLabel}",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = fgColor
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Tocá para cambiar color",
+                        fontSize = 10.sp,
+                        color = fgColor.copy(alpha = 0.72f)
+                    )
+                }
+                Button(
+                    onClick = { service?.setFlashlightMode(WatchFlashlightMode.OFF) },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 14.dp)
+                        .height(34.dp),
+                    colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFF14151C))
+                ) {
+                    Text("Apagar ✕", fontSize = 10.sp, color = Color.White)
                 }
             }
         }
@@ -972,6 +1218,39 @@ fun WatchBridgePagerApp(service: AncsBleService?) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun QuickControlTile(
+    label: String,
+    active: Boolean,
+    activeColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val bgColor = if (active) activeColor.copy(alpha = 0.22f) else CardSurface
+    val borderColor = if (active) activeColor.copy(alpha = 0.7f) else CardBorder
+    val textColor = if (active) activeColor else Color.White
+    Box(
+        modifier = modifier
+            .height(44.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(bgColor)
+            .border(1.dp, borderColor, RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = textColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
     }
 }
 

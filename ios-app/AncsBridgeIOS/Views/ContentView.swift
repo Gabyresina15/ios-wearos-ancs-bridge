@@ -1,14 +1,5 @@
 import SwiftUI
 
-private let bgObsidian = Color(red: 0.04, green: 0.04, blue: 0.055)
-private let cardSurface = Color(red: 0.08, green: 0.085, blue: 0.11)
-private let cardElevated = Color(red: 0.11, green: 0.12, blue: 0.155)
-private let cardStroke = Color.white.opacity(0.08)
-private let accentEmerald = Color(red: 0.06, green: 0.72, blue: 0.50)
-private let accentCyan = Color(red: 0.02, green: 0.71, blue: 0.83)
-private let accentCoral = Color(red: 0.96, green: 0.25, blue: 0.37)
-private let accentAmber = Color(red: 0.96, green: 0.62, blue: 0.04)
-
 struct ContentView: View {
     @StateObject private var ble = WatchBleCentralManager.shared
     @StateObject private var health = HealthKitSyncManager.shared
@@ -16,18 +7,18 @@ struct ContentView: View {
     @StateObject private var camera = RemoteCameraController.shared
 
     @State private var selectedTab: Int = 0
-    @State private var showFemmtoSheet: Bool = false
-    @State private var showDiagnostics: Bool = false
-    @State private var appSearchText: String = ""
+    @State private var showBodyCompSheet: Bool = false
+    @State private var showStepGoalSheet: Bool = false
+    @State private var inboxSearchText: String = ""
 
-    // Campos del modal de Balanza Femmto
     @State private var inputWeightKg: String = ""
     @State private var inputFatPct: String = ""
     @State private var inputHeightCm: String = ""
+    @State private var draftStepGoal: Int = 8000
 
     var body: some View {
         ZStack(alignment: .top) {
-            bgObsidian.ignoresSafeArea()
+            WatchTheme.bgObsidian.ignoresSafeArea()
 
             TabView(selection: $selectedTab) {
                 myWatchTab
@@ -36,13 +27,13 @@ struct ContentView: View {
                     }
                     .tag(0)
 
-                healthAndFemmtoTab
+                fitnessAndHealthTab
                     .tabItem {
-                        Label("Apple Health", systemImage: "heart.text.square.fill")
+                        Label("Fitness", systemImage: "figure.run.circle.fill")
                     }
                     .tag(1)
 
-                notificationsFilterTab
+                alertsTab
                     .tabItem {
                         Label("Alertas", systemImage: "bell.badge.fill")
                     }
@@ -50,11 +41,11 @@ struct ContentView: View {
 
                 recentInboxTab
                     .tabItem {
-                        Label("Actividad", systemImage: "clock.arrow.circlepath")
+                        Label("Bandeja", systemImage: "tray.full.fill")
                     }
                     .tag(3)
             }
-            .tint(accentEmerald)
+            .tint(WatchTheme.accentEmerald)
 
             if alarm.isRinging {
                 findMyPhoneBanner
@@ -64,9 +55,14 @@ struct ContentView: View {
             }
         }
         .preferredColorScheme(.dark)
-        .sheet(isPresented: $showFemmtoSheet) {
-            femmtoEditorSheet
+        .sheet(isPresented: $showBodyCompSheet) {
+            bodyCompEditorSheet
                 .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showStepGoalSheet) {
+            stepGoalEditorSheet
+                .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)
         }
         .fullScreenCover(isPresented: $camera.isPresented) {
@@ -103,303 +99,103 @@ struct ContentView: View {
             .tint(.black)
         }
         .padding(16)
-        .background(accentCoral.gradient)
+        .background(WatchTheme.accentCoral.gradient)
         .clipShape(RoundedRectangle(cornerRadius: 22))
-        .shadow(color: accentCoral.opacity(0.5), radius: 14, y: 6)
+        .shadow(color: WatchTheme.accentCoral.opacity(0.5), radius: 14, y: 6)
     }
 
     // =========================================================================
-    // PESTAÑA 1: MI RELOJ (ESTILO GALAXY WEARABLE / APPLE WATCH STUDIO)
+    // PESTAÑA 1: MI RELOJ (GALAXY WEARABLE QUICK PANEL + APPLE WATCH SETTINGS)
     // =========================================================================
 
     private var myWatchTab: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    watchHeroCard
-                    notificationsMasterPauseCard
-                    quickActionsGrid
+                    WatchBezelHeroCard(ble: ble)
+                    GalaxyQuickPanelCard(ble: ble)
                     mediaRemoteCard
-                    diagnosticsCard
+                    watchSettingsGroupCard
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 10)
                 .padding(.bottom, 32)
             }
-            .background(bgObsidian)
+            .background(WatchTheme.bgObsidian)
             .navigationTitle("Watch Bridge")
             .navigationBarTitleDisplayMode(.inline)
         }
     }
 
-    private var watchHeroCard: some View {
-        VStack(spacing: 16) {
-            HStack(spacing: 14) {
-                ZStack {
-                    Circle()
-                        .stroke(
-                            LinearGradient(
-                                colors: ble.isConnected ? [accentEmerald, accentCyan] : [accentAmber, Color.gray.opacity(0.4)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: 2.5
-                        )
-                        .frame(width: 66, height: 66)
+    private var watchSettingsGroupCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("AJUSTES DEL RELOJ")
+                .font(.caption2.bold())
+                .foregroundStyle(.secondary)
+                .padding(.leading, 4)
 
-                    Image("AppLogo")
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: 58, height: 58)
-                        .clipShape(Circle())
-                }
-
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(ble.watchName)
-                        .font(.title3.bold())
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(ble.isConnected ? accentEmerald : accentAmber)
-                            .frame(width: 8, height: 8)
-                        Text(ble.linkState.title)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(ble.isConnected ? accentEmerald : .secondary)
-                    }
-
-                    HStack(spacing: 8) {
-                        Label(
-                            ble.telemetry.hfp ? "Llamadas HFP listas" : "BLE Directo",
-                            systemImage: ble.telemetry.hfp ? "phone.wave.2.fill" : "bolt.horizontal.circle.fill"
-                        )
-                        .font(.caption2)
-                        .foregroundStyle(accentCyan)
-                    }
-                }
-
-                Spacer()
-
-                VStack(alignment: .trailing, spacing: 6) {
-                    HStack(spacing: 4) {
-                        Text(ble.telemetry.bat > 0 ? "\(ble.telemetry.bat)%" : "--%")
-                            .font(.title3.bold())
-                            .foregroundStyle(.white)
-                        Image(systemName: ble.telemetry.chg ? "bolt.batteryblock.fill" : "battery.100")
-                            .foregroundStyle(ble.telemetry.bat > 20 ? accentEmerald : accentCoral)
-                    }
-                    ProgressView(value: Double(max(5, min(100, ble.telemetry.bat))), total: 100)
-                        .tint(ble.telemetry.bat > 20 ? accentEmerald : accentCoral)
-                        .frame(width: 72)
-                    Text(ble.telemetry.chg ? "Cargando" : "Batería reloj")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            if !ble.isConnected {
-                HStack(spacing: 10) {
-                    Image(systemName: "info.circle.fill")
-                        .foregroundStyle(accentCyan)
-                    Text("Abrí la app Watch Bridge en \(ble.watchName) o tocá Conectar para enlazar al instante.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                }
-                .padding(10)
-                .background(cardElevated)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-            }
-
-            HStack(spacing: 10) {
-                if !ble.isConnected {
-                    Button {
-                        ble.reconnect()
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "arrow.triangle.2.circlepath")
-                            Text(ble.isSyncing ? "Reconectando…" : "Reconectar")
-                        }
-                        .font(.caption.bold())
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 11)
-                        .background(
-                            LinearGradient(
-                                colors: [accentEmerald.opacity(0.25), accentCyan.opacity(0.25)],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        )
-                        .foregroundStyle(.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14)
-                                .stroke(accentEmerald.opacity(0.45), lineWidth: 1)
-                        )
-                    }
-                }
-
-                Button {
-                    ble.toggleFindWatch()
+            VStack(spacing: 0) {
+                NavigationLink {
+                    NotificationsSettingsView(ble: ble)
                 } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: ble.isRingingWatch ? "speaker.slash.fill" : "bell.and.waves.left.and.right.fill")
-                        Text(ble.isRingingWatch ? "Parar alarma" : "Buscar reloj")
-                    }
-                    .font(.caption.bold())
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 11)
-                    .background(ble.isRingingWatch ? accentCoral.opacity(0.25) : cardElevated)
-                    .foregroundStyle(ble.isRingingWatch ? accentCoral : accentCyan)
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                    AppleSettingsRow(
+                        title: "Notificaciones y Privacidad",
+                        subtitle: ble.watchSettings.notificationPrivacy ? "Privacidad en muñeca activa" : "Modo \(ble.notificationMode.title) • Filtro por apps",
+                        icon: "bell.badge.fill",
+                        iconBg: WatchTheme.accentCoral,
+                        trailingText: ble.notificationMode.title
+                    )
+                }
+
+                Divider().background(WatchTheme.cardStroke).padding(.leading, 44)
+
+                NavigationLink {
+                    SoundsAndHapticsSettingsView(ble: ble)
+                } label: {
+                    AppleSettingsRow(
+                        title: "Sonido y Háptica",
+                        subtitle: "Intensidad de muñeca y alarma",
+                        icon: "speaker.wave.2.fill",
+                        iconBg: WatchTheme.accentPurple,
+                        trailingText: ble.watchSettings.hapticStrength.title
+                    )
+                }
+
+                Divider().background(WatchTheme.cardStroke).padding(.leading, 44)
+
+                NavigationLink {
+                    TilesAndDisplaySettingsView(ble: ble, health: health)
+                } label: {
+                    AppleSettingsRow(
+                        title: "Tarjetas (Tiles) y Pantalla",
+                        subtitle: "Complicación del Tile y linterna",
+                        icon: "square.grid.2x2.fill",
+                        iconBg: WatchTheme.accentCyan,
+                        trailingText: ble.watchSettings.tileMetric.title
+                    )
+                }
+
+                Divider().background(WatchTheme.cardStroke).padding(.leading, 44)
+
+                NavigationLink {
+                    ConnectivityAndCareSettingsView(ble: ble, alarm: alarm)
+                } label: {
+                    AppleSettingsRow(
+                        title: "Conexión, Batería y Hora",
+                        subtitle: "BLE Dual-Role, HFP, PAN y diagnóstico",
+                        icon: "antenna.radiowaves.left.and.right",
+                        iconBg: WatchTheme.accentEmerald,
+                        trailingText: ble.watchSettings.networkDisplayTitle
+                    )
                 }
             }
-        }
-        .padding(18)
-        .background(cardSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 26))
-        .overlay(
-            RoundedRectangle(cornerRadius: 26)
-                .stroke(cardStroke, lineWidth: 1)
-        )
-    }
-
-    // MARK: - Interruptor Maestro para Silenciar / Pausar Notificaciones en el Reloj
-
-    private var notificationsMasterPauseCard: some View {
-        let mode = ble.notificationMode
-        let connected = ble.isConnected
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 14) {
-                ZStack {
-                    Circle()
-                        .fill(mode == .normal ? accentEmerald.opacity(0.18) : accentCoral.opacity(0.18))
-                        .frame(width: 46, height: 46)
-                    Image(systemName: mode == .normal ? "bell.badge.fill" : (mode == .mute ? "bell.slash.fill" : "moon.fill"))
-                        .font(.title3)
-                        .foregroundStyle(mode == .normal ? accentEmerald : accentCoral)
-                }
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Notificaciones en el reloj")
-                        .font(.subheadline.bold())
-                        .foregroundStyle(.white)
-                    Text(notificationModeCaption(mode))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer()
-            }
-            notificationModePicker
-                .disabled(!connected)
-                .opacity(connected ? 1 : 0.45)
-        }
-        .padding(16)
-        .background(cardSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 24))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24)
-                .stroke(mode == .normal ? accentEmerald.opacity(0.3) : accentCoral.opacity(0.4), lineWidth: 1)
-        )
-    }
-
-    private var notificationModePicker: some View {
-        Picker("Modo", selection: Binding(
-            get: { ble.notificationMode },
-            set: { mode in ble.setNotificationMode(mode) }
-        )) {
-            ForEach(WatchNotificationMode.allCases, id: \.self) { mode in
-                Text(mode.title).tag(mode)
-            }
-        }
-        .pickerStyle(.segmented)
-        .disabled(!ble.isConnected)
-    }
-
-    private func notificationModeCaption(_ mode: WatchNotificationMode) -> String {
-        guard ble.isConnected else {
-            return "El interruptor se habilita al conectar el reloj. El modo lo define el reloj."
-        }
-        switch mode {
-        case .normal:
-            return "Los mensajes aparecen y vibran en \(ble.watchName)."
-        case .mute:
-            return "Las alertas se publican en silencio, sin sonido ni vibración."
-        case .dnd:
-            return "El reloj sigue suscrito a ANCS, pero no pide atributos ni publica alertas."
-        }
-    }
-
-    // MARK: - Grilla de Acciones Rápidas
-
-    private var quickActionsGrid: some View {
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-            quickActionButton(
-                title: "Medir Pulso",
-                subtitle: "Sensor óptico del reloj",
-                icon: "waveform.path.ecg",
-                tint: accentCoral
-            ) {
-                ble.measureWatchHeartRate()
-            }
-
-            quickActionButton(
-                title: "Composición corporal",
-                subtitle: health.bodyComposition.weightKg.map { String(format: "%.1f kg", $0) } ?? "Cargar medición",
-                icon: "scalemass.fill",
-                tint: accentCyan
-            ) {
-                prepareFemmtoInputs()
-                showFemmtoSheet = true
-            }
-
-            quickActionButton(
-                title: "Limpiar Reloj",
-                subtitle: "Quitar punto naranja",
-                icon: "sparkles",
-                tint: accentAmber
-            ) {
-                ble.clearWatchNotifications()
-            }
-        }
-    }
-
-    private func quickActionButton(
-        title: String,
-        subtitle: String,
-        icon: String,
-        tint: Color,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(tint.opacity(0.16))
-                        .frame(width: 40, height: 40)
-                    Image(systemName: icon)
-                        .font(.body.bold())
-                        .foregroundStyle(tint)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.caption.bold())
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                    Text(subtitle)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(13)
-            .background(cardSurface)
-            .clipShape(RoundedRectangle(cornerRadius: 20))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(WatchTheme.cardSurface)
+            .clipShape(RoundedRectangle(cornerRadius: 24))
             .overlay(
-                RoundedRectangle(cornerRadius: 20)
-                    .stroke(cardStroke, lineWidth: 1)
+                RoundedRectangle(cornerRadius: 24)
+                    .stroke(WatchTheme.cardStroke, lineWidth: 1)
             )
         }
     }
@@ -416,11 +212,11 @@ struct ContentView: View {
                 if let vol = ble.telemetry.mVol {
                     Text("🔊 \(vol)%")
                         .font(.caption2.bold())
-                        .foregroundStyle(accentCyan)
+                        .foregroundStyle(WatchTheme.accentCyan)
                 } else {
                     Text(ble.watchName)
                         .font(.caption2)
-                        .foregroundStyle(accentCyan)
+                        .foregroundStyle(WatchTheme.accentCyan)
                 }
             }
 
@@ -459,7 +255,7 @@ struct ContentView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
                             .background(
-                                LinearGradient(colors: [accentEmerald, accentCyan], startPoint: .leading, endPoint: .trailing)
+                                LinearGradient(colors: [WatchTheme.accentEmerald, WatchTheme.accentCyan], startPoint: .leading, endPoint: .trailing)
                             )
                             .foregroundStyle(.black)
                             .clipShape(RoundedRectangle(cornerRadius: 14))
@@ -469,7 +265,7 @@ struct ContentView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
                             .background(
-                                LinearGradient(colors: [accentEmerald, accentCyan], startPoint: .leading, endPoint: .trailing)
+                                LinearGradient(colors: [WatchTheme.accentEmerald, WatchTheme.accentCyan], startPoint: .leading, endPoint: .trailing)
                             )
                             .foregroundStyle(.black)
                             .clipShape(RoundedRectangle(cornerRadius: 14))
@@ -480,11 +276,11 @@ struct ContentView: View {
             }
         }
         .padding(16)
-        .background(cardSurface)
+        .background(WatchTheme.cardSurface)
         .clipShape(RoundedRectangle(cornerRadius: 24))
         .overlay(
             RoundedRectangle(cornerRadius: 24)
-                .stroke(cardStroke, lineWidth: 1)
+                .stroke(WatchTheme.cardStroke, lineWidth: 1)
         )
     }
 
@@ -496,144 +292,154 @@ struct ContentView: View {
                 .font(.caption.bold())
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
-                .background(cardElevated)
+                .background(WatchTheme.cardElevated)
                 .foregroundStyle(.white)
                 .clipShape(RoundedRectangle(cornerRadius: 14))
         }
     }
 
-    private var diagnosticsCard: some View {
-        DisclosureGroup(isExpanded: $showDiagnostics) {
-            Button {
-                alarm.triggerFindPhoneAlarm()
-            } label: {
-                HStack {
-                    Image(systemName: "megaphone.fill")
-                    Text(alarm.isRinging ? "Detener alarma local" : "Probar alarma local")
-                    Spacer()
-                }
-                .font(.caption.bold())
-                .foregroundStyle(alarm.isRinging ? accentCoral : .white)
-                .padding(.vertical, 10)
-            }
-        } label: {
-            Label("Diagnóstico", systemImage: "stethoscope")
-                .font(.caption.bold())
-                .foregroundStyle(.secondary)
-        }
-        .padding(16)
-        .background(cardSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 24))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24)
-                .stroke(cardStroke, lineWidth: 1)
-        )
-    }
-
     // =========================================================================
-    // PESTAÑA 2: SALUD DEL RELOJ + APPLE HEALTH
-
+    // PESTAÑA 2: FITNESS Y APPLE HEALTH (ANILLOS + PULSO + COMPOSICIÓN)
     // =========================================================================
 
-    private var healthAndFemmtoTab: some View {
+    private var fitnessAndHealthTab: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    watchActivityCard
-                    femmtoScaleCard
+                    fitnessRingsCard
+                    bodyCompositionCard
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 10)
                 .padding(.bottom, 32)
             }
-            .background(bgObsidian)
-            .navigationTitle("Apple Health")
+            .background(WatchTheme.bgObsidian)
+            .navigationTitle("Fitness & Health")
             .navigationBarTitleDisplayMode(.inline)
         }
     }
 
-    private var watchActivityCard: some View {
+    private var fitnessRingsCard: some View {
         let steps = ble.telemetry.steps
-        let goal = max(1000, health.dailyStepGoal)
-        let progress = min(1.0, Double(steps) / Double(goal))
-        let distanceKm = Double(steps) * 0.00076
+        let goal = max(1000, ble.watchSettings.dailyStepGoal)
+        let stepsProgress = Double(steps) / Double(goal)
         let activeKcal = Int(Double(steps) * 0.042)
+        let kcalGoal = max(120, Int(Double(goal) * 0.042))
+        let kcalProgress = Double(activeKcal) / Double(kcalGoal)
+        let distanceKm = Double(steps) * 0.00076
+        let distanceGoalKm = max(1.0, Double(goal) * 0.00076)
+        let distanceProgress = distanceKm / distanceGoalKm
+        let pctLabel = "\(min(999, (steps * 100) / goal))%"
 
-        return VStack(alignment: .leading, spacing: 14) {
+        return VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Label("Actividad de \(ble.watchName)", systemImage: "figure.run.circle.fill")
+                Label("Anillos de \(ble.watchName)", systemImage: "figure.run.circle.fill")
                     .font(.subheadline.bold())
                     .foregroundStyle(.white)
                     .lineLimit(1)
                 Spacer()
                 Button {
-                    ble.measureWatchHeartRate()
+                    draftStepGoal = goal
+                    showStepGoalSheet = true
                 } label: {
-                    Label("Medir BPM", systemImage: "heart.fill")
+                    Text("Meta: \(goal)")
                         .font(.caption2.bold())
                         .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(accentCoral.opacity(0.2))
-                        .foregroundStyle(accentCoral)
+                        .padding(.vertical, 5)
+                        .background(WatchTheme.accentEmerald.opacity(0.18))
+                        .foregroundStyle(WatchTheme.accentEmerald)
                         .clipShape(Capsule())
                 }
             }
 
-            HStack(spacing: 16) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("\(steps)")
-                        .font(.system(size: 32, weight: .bold, design: .rounded))
-                        .foregroundStyle(accentEmerald)
-                    Text("de \(goal) pasos hoy")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    ProgressView(value: progress)
-                        .tint(accentEmerald)
-                        .padding(.top, 4)
+            HStack(spacing: 18) {
+                ActivityRingsView(
+                    stepsProgress: stepsProgress,
+                    kcalProgress: kcalProgress,
+                    distanceProgress: distanceProgress,
+                    percentText: pctLabel
+                )
+
+                VStack(alignment: .leading, spacing: 10) {
+                    ringStatRow(
+                        icon: "figure.walk",
+                        title: "Pasos",
+                        value: "\(steps) / \(goal)",
+                        tint: WatchTheme.accentEmerald
+                    )
+                    ringStatRow(
+                        icon: "flame.fill",
+                        title: "Calorías",
+                        value: "\(activeKcal) kcal",
+                        tint: WatchTheme.accentCoral
+                    )
+                    ringStatRow(
+                        icon: "location.fill",
+                        title: "Distancia",
+                        value: String(format: "%.2f km", distanceKm),
+                        tint: WatchTheme.accentCyan
+                    )
                 }
+                Spacer(minLength: 0)
+            }
 
-                Divider().frame(height: 58).background(cardStroke)
+            Divider().background(WatchTheme.cardStroke)
 
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "heart.fill")
-                            .foregroundStyle(accentCoral)
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(ble.telemetry.hr > 0 ? "\(ble.telemetry.hr) BPM" : "Sin dato aún")
-                                .font(.headline.bold())
-                                .foregroundStyle(.white)
-                            Text("Último pulso recibido")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    HStack(spacing: 6) {
-                        Image(systemName: "location.fill")
-                            .foregroundStyle(accentCyan)
-                        Text(String(format: "%.2f km", distanceKm))
-                            .font(.caption)
+            HStack {
+                HStack(spacing: 10) {
+                    Image(systemName: "heart.fill")
+                        .font(.title3)
+                        .foregroundStyle(WatchTheme.accentCoral)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(ble.telemetry.hr > 0 ? "\(ble.telemetry.hr) BPM" : "Sin dato aún")
+                            .font(.headline.bold())
+                            .foregroundStyle(.white)
+                        Text("Último pulso recibido del reloj")
+                            .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
-                    HStack(spacing: 6) {
-                        Image(systemName: "flame.fill")
-                            .foregroundStyle(accentAmber)
-                        Text("\(activeKcal) kcal activas")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                }
+                Spacer()
+                Button {
+                    ble.measureWatchHeartRate()
+                } label: {
+                    Label("Medir BPM", systemImage: "waveform.path.ecg")
+                        .font(.caption2.bold())
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(WatchTheme.accentCoral.opacity(0.22))
+                        .foregroundStyle(WatchTheme.accentCoral)
+                        .clipShape(Capsule())
                 }
             }
         }
         .padding(18)
-        .background(cardSurface)
+        .background(WatchTheme.cardSurface)
         .clipShape(RoundedRectangle(cornerRadius: 26))
         .overlay(
             RoundedRectangle(cornerRadius: 26)
-                .stroke(cardStroke, lineWidth: 1)
+                .stroke(WatchTheme.cardStroke, lineWidth: 1)
         )
     }
 
-    private var femmtoScaleCard: some View {
+    private func ringStatRow(icon: String, title: String, value: String, tint: Color) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon)
+                .font(.caption.bold())
+                .foregroundStyle(tint)
+                .frame(width: 16)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Text(value)
+                    .font(.caption.bold())
+                    .foregroundStyle(.white)
+            }
+        }
+    }
+
+    private var bodyCompositionCard: some View {
         let comp = health.bodyComposition
         let weightText = comp.weightKg.map { String(format: "%.1f", $0) } ?? "--"
         let fatText = comp.bodyFatPercent.map { String(format: "%.1f", $0) } ?? "--"
@@ -645,13 +451,13 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Image(systemName: "scalemass.fill")
-                            .foregroundStyle(accentCyan)
+                            .foregroundStyle(WatchTheme.accentCyan)
                         Text("Composición corporal")
                             .font(.subheadline.bold())
                             .foregroundStyle(.white)
                     }
                     if let measuredAt = comp.measuredAt {
-                        Text("Última pesada: \(measuredAt.formatted(date: .abbreviated, time: .shortened)) • Sincronizado con \(ble.watchName)")
+                        Text("Última medición: \(measuredAt.formatted(date: .abbreviated, time: .shortened)) • \(ble.watchName)")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     } else {
@@ -664,16 +470,16 @@ struct ContentView: View {
             }
 
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                femmtoMetricTile(title: "Peso Corporal", value: weightText, unit: "kg", tint: accentCyan)
-                femmtoMetricTile(title: "Grasa Corporal", value: fatText, unit: "%", tint: accentAmber)
-                femmtoMetricTile(title: "IMC (BMI)", value: bmiText, unit: "kg/m²", tint: accentEmerald)
-                femmtoMetricTile(title: "Masa Magra", value: leanText, unit: "kg", tint: .purple)
+                metricTile(title: "Peso Corporal", value: weightText, unit: "kg", tint: WatchTheme.accentCyan)
+                metricTile(title: "Grasa Corporal", value: fatText, unit: "%", tint: WatchTheme.accentAmber)
+                metricTile(title: "IMC (BMI)", value: bmiText, unit: "kg/m²", tint: WatchTheme.accentEmerald)
+                metricTile(title: "Masa Magra", value: leanText, unit: "kg", tint: .purple)
             }
 
             HStack(spacing: 10) {
                 Button {
-                    prepareFemmtoInputs()
-                    showFemmtoSheet = true
+                    prepareBodyCompInputs()
+                    showBodyCompSheet = true
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "plus.circle.fill")
@@ -682,12 +488,12 @@ struct ContentView: View {
                     .font(.caption.bold())
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 11)
-                    .background(accentCyan.opacity(0.22))
-                    .foregroundStyle(accentCyan)
+                    .background(WatchTheme.accentCyan.opacity(0.22))
+                    .foregroundStyle(WatchTheme.accentCyan)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
                     .overlay(
                         RoundedRectangle(cornerRadius: 14)
-                            .stroke(accentCyan.opacity(0.45), lineWidth: 1)
+                            .stroke(WatchTheme.accentCyan.opacity(0.45), lineWidth: 1)
                     )
                 }
 
@@ -704,22 +510,22 @@ struct ContentView: View {
                     .font(.caption.bold())
                     .padding(.horizontal, 14)
                     .padding(.vertical, 11)
-                    .background(cardElevated)
+                    .background(WatchTheme.cardElevated)
                     .foregroundStyle(.white)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
                 }
             }
         }
         .padding(18)
-        .background(cardSurface)
+        .background(WatchTheme.cardSurface)
         .clipShape(RoundedRectangle(cornerRadius: 26))
         .overlay(
             RoundedRectangle(cornerRadius: 26)
-                .stroke(accentCyan.opacity(0.3), lineWidth: 1)
+                .stroke(WatchTheme.accentCyan.opacity(0.3), lineWidth: 1)
         )
     }
 
-    private func femmtoMetricTile(title: String, value: String, unit: String, tint: Color) -> some View {
+    private func metricTile(title: String, value: String, unit: String, tint: Color) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
                 .font(.caption2)
@@ -735,13 +541,13 @@ struct ContentView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(cardElevated)
+        .background(WatchTheme.cardElevated)
         .clipShape(RoundedRectangle(cornerRadius: 16))
     }
 
-    // MARK: - Modal de Carga Rápida Balanza Femmto
+    // MARK: - Editores (Composición Corporal y Meta de Pasos)
 
-    private var femmtoEditorSheet: some View {
+    private var bodyCompEditorSheet: some View {
         NavigationStack {
             Form {
                 Section("Medición de composición corporal") {
@@ -770,7 +576,7 @@ struct ContentView: View {
 
                 Section {
                     Button {
-                        saveFemmtoSheetValues()
+                        saveBodyCompSheetValues()
                     } label: {
                         HStack {
                             Spacer()
@@ -779,7 +585,7 @@ struct ContentView: View {
                             Spacer()
                         }
                     }
-                    .tint(accentEmerald)
+                    .tint(WatchTheme.accentEmerald)
                 } footer: {
                     Text("Calcula automáticamente tu IMC y tu masa magra y actualiza la tarjeta en \(ble.watchName).")
                 }
@@ -788,13 +594,60 @@ struct ContentView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancelar") { showFemmtoSheet = false }
+                    Button("Cancelar") { showBodyCompSheet = false }
                 }
             }
         }
     }
 
-    private func prepareFemmtoInputs() {
+    private var stepGoalEditorSheet: some View {
+        NavigationStack {
+            Form {
+                Section("Meta diaria en \(ble.watchName)") {
+                    Stepper("\(draftStepGoal) pasos", value: $draftStepGoal, in: 1000...50000, step: 500)
+                        .font(.headline)
+                    HStack(spacing: 8) {
+                        ForEach([5000, 8000, 10000, 12000], id: \.self) { preset in
+                            Button("\(preset / 1000)k") {
+                                draftStepGoal = preset
+                            }
+                            .font(.caption.bold())
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .background(draftStepGoal == preset ? WatchTheme.accentEmerald : WatchTheme.cardElevated)
+                            .foregroundStyle(draftStepGoal == preset ? .black : .white)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                Section {
+                    Button {
+                        ble.setDailyStepGoal(draftStepGoal)
+                        showStepGoalSheet = false
+                    } label: {
+                        HStack {
+                            Spacer()
+                            Label("Aplicar meta al reloj y Tile", systemImage: "checkmark.circle.fill")
+                                .font(.subheadline.bold())
+                            Spacer()
+                        }
+                    }
+                    .tint(WatchTheme.accentEmerald)
+                }
+            }
+            .navigationTitle("Meta de Pasos")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancelar") { showStepGoalSheet = false }
+                }
+            }
+        }
+    }
+
+    private func prepareBodyCompInputs() {
         if let w = health.bodyComposition.weightKg {
             inputWeightKg = String(format: "%.1f", w)
         }
@@ -804,7 +657,7 @@ struct ContentView: View {
         inputHeightCm = String(format: "%.0f", health.userHeightCm)
     }
 
-    private func saveFemmtoSheetValues() {
+    private func saveBodyCompSheetValues() {
         let cleanWeight = inputWeightKg.replacingOccurrences(of: ",", with: ".")
         let cleanFat = inputFatPct.replacingOccurrences(of: ",", with: ".")
         let cleanHeight = inputHeightCm.replacingOccurrences(of: ",", with: ".")
@@ -815,92 +668,42 @@ struct ContentView: View {
 
         health.saveBodyMeasurement(weightKg: w, bodyFatPercent: f, heightCm: h, source: "Apple Health")
         ble.sendBodyComposition(health.bodyComposition)
-        showFemmtoSheet = false
+        showBodyCompSheet = false
     }
 
     // =========================================================================
-    // PESTAÑA 3: FILTRO DE NOTIFICACIONES POR APP
+    // PESTAÑA 3: ALERTAS (MODO, PRIVACIDAD, VIP Y FILTRO POR APPS)
     // =========================================================================
 
-    private var filteredApps: [IosAppFilterCatalogItem] {
-        let query = appSearchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !query.isEmpty else { return ble.discoveredApps }
-        return ble.discoveredApps.filter {
-            $0.name.lowercased().contains(query) || $0.bundleId.lowercased().contains(query)
-        }
-    }
-
-    private var notificationsFilterTab: some View {
+    private var alertsTab: some View {
         NavigationStack {
-            List {
-                Section {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Modo de notificaciones del reloj")
-                            .font(.body.weight(.semibold))
-                        Text(notificationModeCaption(ble.notificationMode))
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                        notificationModePicker
-                    }
-                } header: {
-                    Text("Interruptor General")
-                }
-
-                Section {
-                    ForEach(filteredApps) { app in
-                        let allowed = ble.isAllowed(app.bundleId)
-                        HStack(spacing: 12) {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 10)
-                                    .fill(allowed ? accentEmerald.opacity(0.18) : Color.gray.opacity(0.15))
-                                    .frame(width: 36, height: 36)
-                                Image(systemName: app.symbol)
-                                    .foregroundStyle(allowed ? accentEmerald : .secondary)
-                            }
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(app.name)
-                                    .font(.body.weight(.medium))
-                                Text(app.bundleId)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Toggle("", isOn: Binding(
-                                get: { allowed },
-                                set: { newVal in ble.setAllowed(newVal, bundleId: app.bundleId) }
-                            ))
-                            .labelsHidden()
-                            .tint(accentEmerald)
-                        }
-                        .padding(.vertical, 2)
-                    }
-                } header: {
-                    Text("Aplicaciones permitidas en \(ble.watchName)")
-                } footer: {
-                    Text("El reloj consulta automáticamente a iOS el nombre oficial de cada aplicación mediante el comando nativo ANCS GetAppAttributes (0x01) y la agrega a esta lista.")
-                }
-            }
-            .searchable(text: $appSearchText, prompt: "Buscar aplicación...")
-            .scrollContentBackground(.hidden)
-            .background(bgObsidian)
-            .navigationTitle("Notificaciones")
-            .navigationBarTitleDisplayMode(.inline)
+            NotificationsSettingsView(ble: ble)
         }
     }
 
     // =========================================================================
-    // PESTAÑA 4: HISTORIAL RECIENTE DE ACTIVIDAD
+    // PESTAÑA 4: BANDEJA EN VIVO DE MENSAJES DEL RELOJ
     // =========================================================================
+
+    private var filteredInbox: [WatchNotificationLogItem] {
+        let q = inboxSearchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return ble.recentNotifications }
+        return ble.recentNotifications.filter {
+            $0.appName.lowercased().contains(q) ||
+            $0.title.lowercased().contains(q) ||
+            $0.msg.lowercased().contains(q)
+        }
+    }
 
     private var recentInboxTab: some View {
         NavigationStack {
             Group {
-                if ble.recentNotifications.isEmpty {
+                if filteredInbox.isEmpty {
                     VStack(spacing: 12) {
                         Image(systemName: "tray.fill")
                             .font(.system(size: 40))
                             .foregroundStyle(.secondary)
-                        Text("Sin notificaciones recientes")
+                        Text(ble.recentNotifications.isEmpty ? "Sin notificaciones recientes" : "Sin coincidencias")
                             .font(.headline)
                             .foregroundStyle(.white)
                         Text("Aquí verás el registro en vivo de los mensajes recibidos en \(ble.watchName).")
@@ -910,15 +713,15 @@ struct ContentView: View {
                             .padding(.horizontal, 40)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(bgObsidian)
+                    .background(WatchTheme.bgObsidian)
                 } else {
                     List {
-                        ForEach(ble.recentNotifications) { item in
+                        ForEach(filteredInbox) { item in
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack {
                                     Text(item.appName)
                                         .font(.caption.bold())
-                                        .foregroundStyle(accentCyan)
+                                        .foregroundStyle(WatchTheme.accentCyan)
                                     Spacer()
                                     Text(item.date.formatted(date: .omitted, time: .shortened))
                                         .font(.caption2)
@@ -938,10 +741,11 @@ struct ContentView: View {
                         }
                     }
                     .scrollContentBackground(.hidden)
-                    .background(bgObsidian)
+                    .background(WatchTheme.bgObsidian)
                 }
             }
-            .navigationTitle("Actividad")
+            .searchable(text: $inboxSearchText, prompt: "Buscar mensajes...")
+            .navigationTitle("Bandeja")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if !ble.recentNotifications.isEmpty {
@@ -949,7 +753,7 @@ struct ContentView: View {
                         Button("Limpiar") {
                             ble.clearRecentNotifications()
                         }
-                        .foregroundStyle(accentCoral)
+                        .foregroundStyle(WatchTheme.accentCoral)
                     }
                 }
             }

@@ -1,5 +1,6 @@
 package com.ancsbridge.watch.ble
 
+import com.ancsbridge.watch.health.WatchTelemetrySnapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -404,6 +405,116 @@ class AncsParserTest {
         assertEquals(BridgeProtocol.EVT_CAMERA_CAPTURE, cameraShot.getString("evt"))
         val status = org.json.JSONObject(BridgeProtocol.encodeCameraStatus(BridgeProtocol.CAMERA_STATUS_NEED_FOREGROUND))
         assertEquals(BridgeProtocol.CAMERA_STATUS_NEED_FOREGROUND, BridgeProtocol.decodeCameraStatus(status))
+    }
+
+    @Test
+    fun watchPreferenceEnums_roundTripWireAndCycleOrder() {
+        assertEquals(WatchHapticStrength.PROMINENT, WatchHapticStrength.fromWire("PROMINENT"))
+        assertNull(WatchHapticStrength.fromWire("invalid"))
+        assertEquals(WatchHapticStrength.PROMINENT, WatchHapticStrength.DEFAULT.next())
+        assertEquals(WatchHapticStrength.SUBTLE, WatchHapticStrength.PROMINENT.next())
+        assertEquals(WatchHapticStrength.OFF, WatchHapticStrength.SUBTLE.next())
+        assertEquals(WatchHapticStrength.DEFAULT, WatchHapticStrength.OFF.next())
+
+        assertEquals(WatchTilePrimaryMetric.ACTIVITY, WatchTilePrimaryMetric.fromWire("activity"))
+        assertNull(WatchTilePrimaryMetric.fromWire("missing"))
+
+        assertEquals(WatchFlashlightMode.SOS, WatchFlashlightMode.fromWire("sos"))
+        assertFalse(WatchFlashlightMode.OFF.isActive)
+        assertTrue(WatchFlashlightMode.RED.isActive)
+        assertEquals(WatchFlashlightMode.RED, WatchFlashlightMode.WHITE.nextActiveMode())
+        assertEquals(WatchFlashlightMode.SOS, WatchFlashlightMode.RED.nextActiveMode())
+        assertEquals(WatchFlashlightMode.WHITE, WatchFlashlightMode.SOS.nextActiveMode())
+    }
+
+    @Test
+    fun watchConfigAndPrefsPatch_encodeDecodeAndClampStepGoal() {
+        val cfg = WatchDeviceConfig(
+            hapticStrength = WatchHapticStrength.PROMINENT,
+            notificationPrivacy = true,
+            allowSilentIosAlerts = false,
+            tileMetric = WatchTilePrimaryMetric.ACTIVITY,
+            dailyStepGoal = 12000,
+            networkModeWire = "pan",
+            autoPanEnabled = false,
+            autoReconnectEnabled = true,
+            flashlightMode = WatchFlashlightMode.RED,
+            clockDriftMs = -420L
+        )
+        val encoded = BridgeProtocol.encodeWatchConfigEvent(cfg)
+        assertTrue(encoded.toString().toByteArray(StandardCharsets.UTF_8).size < 180)
+        assertEquals(BridgeProtocol.EVT_WATCH_CFG, encoded.getString("evt"))
+        assertEquals("prominent", encoded.getString("hap"))
+        assertTrue(encoded.getBoolean("priv"))
+        assertFalse(encoded.getBoolean("sil"))
+        assertEquals("activity", encoded.getString("tile"))
+        assertEquals(12000, encoded.getInt("goal"))
+        assertEquals("pan", encoded.getString("net"))
+        assertEquals(-420L, encoded.getLong("drift"))
+
+        val patchLow = BridgeProtocol.decodeWatchPrefsPatch(
+            org.json.JSONObject("""{"cmd":"SET_WATCH_PREFS","hap":"subtle","priv":true,"goal":50}""")
+        )
+        assertEquals(WatchHapticStrength.SUBTLE, patchLow.hapticStrength)
+        assertEquals(true, patchLow.notificationPrivacy)
+        assertEquals(1000, patchLow.dailyStepGoal)
+
+        val patchHigh = BridgeProtocol.decodeWatchPrefsPatch(
+            org.json.JSONObject("""{"cmd":"SET_WATCH_PREFS","goal":99999,"tile":"agenda"}""")
+        )
+        assertEquals(50000, patchHigh.dailyStepGoal)
+        assertEquals(WatchTilePrimaryMetric.AGENDA, patchHigh.tileMetric)
+
+        val priorityJson = BridgeProtocol.encodePrioritySyncEvent(setOf("net.whatsapp.WhatsApp", "com.apple.MobileSMS"))
+        assertEquals(BridgeProtocol.EVT_PRIORITY_SYNC, priorityJson.getString("evt"))
+        assertEquals(2, priorityJson.getJSONArray("bundles").length())
+    }
+
+    @Test
+    fun encodeTelemetryJson_staysCompactInsideBleMtuAndHandlesIdleVsPlaying() {
+        val snap = WatchTelemetrySnapshot(
+            watchBatteryPercent = 87,
+            isCharging = true,
+            stepsToday = 14320L,
+            latestHeartRateBpm = 72L,
+            weightKg = 76.4,
+            bodyFatPercentage = 18.2,
+            timestamp = 1794350000000L
+        )
+        val activeMedia = NowPlayingState(
+            title = "Título extremadamente largo de canción con muchos caracteres",
+            artist = "Artista con nombre larguísimo",
+            playbackState = AmsPlaybackState.PLAYING,
+            volumePercent = 85
+        )
+        val activeJsonStr = BridgeProtocol.encodeTelemetryJson(
+            snapshot = snap,
+            watchModelName = "Galaxy Watch6 Classic LTE",
+            notificationMode = WatchNotificationMode.DND,
+            isHfpConnected = true,
+            nowPlaying = activeMedia
+        )
+        assertTrue(
+            "BLE telemetry payload too large: ${activeJsonStr.toByteArray(StandardCharsets.UTF_8).size} bytes",
+            activeJsonStr.toByteArray(StandardCharsets.UTF_8).size <= 215
+        )
+        val activeObj = org.json.JSONObject(activeJsonStr)
+        assertTrue(activeObj.getBoolean("mPlay"))
+        assertTrue(activeObj.getBoolean("chg"))
+        assertTrue(activeObj.getBoolean("dnd"))
+        assertTrue(activeObj.getBoolean("hfp"))
+
+        val idleJsonStr = BridgeProtocol.encodeTelemetryJson(
+            snapshot = snap.copy(isCharging = false),
+            watchModelName = "Galaxy Watch6",
+            notificationMode = WatchNotificationMode.NORMAL,
+            isHfpConnected = false,
+            nowPlaying = NowPlayingState()
+        )
+        val idleObj = org.json.JSONObject(idleJsonStr)
+        assertFalse(idleObj.optBoolean("mPlay", false))
+        assertFalse(idleObj.optBoolean("dnd", false))
+        assertFalse(idleObj.has("mTitle"))
     }
 
     private fun amsUpdate(entity: Int, attr: Int, text: String, flags: Int = 0): ByteArray {
